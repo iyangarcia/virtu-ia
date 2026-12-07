@@ -25,7 +25,7 @@ export const fold = (s: string) => s.normalize("NFD").replace(/\p{Diacritic}/gu,
 export class UserError extends Error {}
 
 export const NO_DATA =
-  "No Uniovi Virtual data synced yet. Open Uniovi Virtual (campusvirtual.uniovi.es) in Chrome, logged in, with the extension installed: it syncs on its own. Or click «Actualizar ahora» at the top of the Uniovi Virtual side panel (the extension icon opens it).";
+  "No Uniovi Virtual data synced yet. Open Uniovi Virtual (campusvirtual.uniovi.es) in Chrome, logged in, with the extension installed: it syncs on its own. Or click «Actualizar ahora» at the top of the VirtuIA side panel (the extension icon opens it).";
 
 export async function requireSnapshot(store: DataStore): Promise<Snapshot> {
   const s = await store.snapshot();

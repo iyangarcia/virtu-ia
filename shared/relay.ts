@@ -113,7 +113,7 @@ export const NOT_CONNECTED_BODY = JSON.stringify({
   error: {
     code: -32001,
     message:
-      "Uniovi Virtual no está conectado: abre Chrome en el ordenador del estudiante (con la extensión Uniovi Virtual activada) y vuelve a intentarlo.",
+      "VirtuIA no está conectado: abre Chrome en el ordenador del estudiante (con la extensión VirtuIA activada) y vuelve a intentarlo.",
   },
 });
 

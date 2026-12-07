@@ -86,7 +86,7 @@ export interface McpOptions {
 export function createMcpServer(store: DataStore, { remote = false, version = "0.0.0" }: McpOptions = {}): McpServer {
   const server = new McpServer(
     {
-      name: "uniovi-virtual",
+      name: "virtuia",
       title: "VirtuIA",
       version,
       // Shown by AI sites next to the connector, so it doesn't look like a nameless black box.

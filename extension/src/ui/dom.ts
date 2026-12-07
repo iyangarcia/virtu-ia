@@ -46,7 +46,7 @@ export function updateNotice(update: UpdateInfo): HTMLElement {
       "ol",
       {},
       h("li", {}, link, " y descomprímelo ", h("b", {}, "encima de la misma carpeta"), " (reemplazar)."),
-      h("li", {}, "En chrome://extensions pulsa ⟳ en Uniovi Virtual."),
+      h("li", {}, "En chrome://extensions pulsa ⟳ en VirtuIA."),
     ),
     h("p", {}, "Tus apuntes y tu enlace se mantienen."),
   );

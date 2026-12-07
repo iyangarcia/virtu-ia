@@ -1,4 +1,4 @@
-// The Uniovi Virtual side panel (the extension icon opens it: manifest `side_panel`), top to bottom (SPEC 4.1):
+// The VirtuIA side panel (the extension icon opens it: manifest `side_panel`), top to bottom (SPEC 4.1):
 // - the extension update notice, only when one is waiting;
 // - «Actualizar ahora» (grey) / «Actualizando…» (yellow) with one short line under it: progress,
 //   «Al día», or what went wrong; then the «archivo demasiado grande» line;

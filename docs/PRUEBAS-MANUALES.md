@@ -73,7 +73,7 @@ On the real sites, logged in:
   - [ ] The risk checkbox is left unticked for the student.
   - [ ] After the student's **Connect**, the name «Uniovi Virtual» is filled automatically (description left empty).
   - [ ] The extension never presses the final **Connect**.
-  - [ ] Then `@Uniovi Virtual` works in a normal chat (answer «Permitir siempre»).
+  - [ ] Then `@VirtuIA` works in a normal chat (answer «Permitir siempre»).
 - [ ] After each fill (done or not), `chrome://extensions` → Uniovi Virtual → Detalles → Acceso a sitios no lists the AI site any more (the permission is given back at once).
 - [ ] On a page that also shows another form or dialog with an "Add" / "Create" button, auto-fill never presses it.
 - [ ] Deny the permission, or break a selector on purpose (edit the selector file, rebuild): it falls back to Copiar with a note.

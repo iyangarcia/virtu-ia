@@ -269,7 +269,7 @@ async function main() {
     } catch {}
     check(
       "agent disconnected → 503 Spanish JSON-RPC",
-      r.status === 503 && r.headers.get("content-type") === "application/json" && msg.startsWith("Uniovi Virtual no está conectado"),
+      r.status === 503 && r.headers.get("content-type") === "application/json" && msg.startsWith("VirtuIA no está conectado"),
       `status ${r.status}`,
     );
   }

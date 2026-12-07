@@ -1,4 +1,4 @@
-// Uniovi Virtual relay: a Worker plus one Durable Object per student id (contract: shared/relay.ts).
+// VirtuIA relay: a Worker plus one Durable Object per student id (contract: shared/relay.ts).
 // The Durable Object holds the student's extension WebSocket (hibernation API) and forwards each
 // /mcp/<id>/... HTTP request over it. It stores nothing but sha256(secret) and logs no bodies or paths.
 
@@ -42,9 +42,9 @@ export interface Env {
 }
 
 const HOME_PAGE =
-  '<!doctype html><html lang="es"><head><meta charset="utf-8"><title>Uniovi Virtual</title>' +
+  '<!doctype html><html lang="es"><head><meta charset="utf-8"><title>VirtuIA</title>' +
   '<link rel="icon" type="image/png" sizes="128x128" href="/icon.png"></head><body>' +
-  '<p>Uniovi Virtual: conecta tu Campus Virtual con tu IA. ' +
+  '<p>VirtuIA: conecta tu Campus Virtual con tu IA. ' +
   '<a href="https://iyangarcia.github.io/uniovi-virtual-extension/">Guía de instalación</a></p></body></html>';
 
 const text = (status: number, body: string) =>
