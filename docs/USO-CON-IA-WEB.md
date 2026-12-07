@@ -8,7 +8,7 @@ Con esta extensión de Chrome, tu IA (Claude, ChatGPT o Gemini) puede **consulta
 
 No hay que instalar ningún programa: **solo la extensión**. Tus archivos se guardan dentro de Chrome, en tu ordenador.
 
-Página de descarga: <https://iyangarcia.github.io/uniovi-virtual-extension/>
+Página de descarga: <https://iyangarcia.github.io/virtu-ia/>
 
 ---
 
@@ -224,7 +224,7 @@ Puedes preguntar desde el móvil (en la app de tu IA) siempre que Chrome siga ab
 
 Cuando haya una versión nueva, la extensión te avisará: **«Hay una versión nueva»**. Entonces:
 
-1. En la [página de descarga](https://iyangarcia.github.io/uniovi-virtual-extension/), pulsa **Descargar**.
+1. En la [página de descarga](https://iyangarcia.github.io/virtu-ia/), pulsa **Descargar**.
 2. Extrae el zip **en el mismo sitio**: clic derecho → **Extraer todo…** → **Documentos** → **Extraer**. Cuando Windows pregunte, elige **Reemplazar los archivos en el destino**.
 3. Abre `chrome://extensions` y pulsa la flecha circular **⟳** en la tarjeta de VirtuIA.
 

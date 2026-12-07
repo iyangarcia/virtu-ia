@@ -13,7 +13,7 @@ test profile at your real campus data except in the checks below that are about 
 - [ ] Deploy the relay: follow [relay/DESPLIEGUE.md](../relay/DESPLIEGUE.md) (Cloudflare account, `npx wrangler login`, `npx wrangler deploy`). `curl https://<relay>/` shows a short "Uniovi Virtual" page (its icon is at `/icon.png`).
 - [ ] Put that URL in `RELAY_URL` in `shared/relay.ts` (no trailing slash). Never change it afterwards: every student's pasted link depends on it.
 - [ ] Make the GitHub repository **public** (Settings → General → Danger Zone → Change visibility). Pages and the unauthenticated releases API (the update check) need it.
-- [ ] Enable GitHub Pages: Settings → Pages → Source "Deploy from a branch", branch `gh-pages`, folder `/ (root)`. That branch holds only a manual copy of `docs/index.html` and `docs/img/` (see "Publicar la guía" below). After a minute, <https://iyangarcia.github.io/uniovi-virtual-extension/> shows the download page with its pictures.
+- [ ] Enable GitHub Pages: Settings → Pages → Source "Deploy from a branch", branch `gh-pages`, folder `/ (root)`. That branch holds only a manual copy of `docs/index.html` and `docs/img/` (see "Publicar la guía" below). After a minute, <https://iyangarcia.github.io/virtu-ia/> shows the download page with its pictures.
 - [ ] Push the installer backup tag: `git push origin v0.1.0-instalador`. Optionally create a release on that tag and attach the old `UnioviVirtual-Setup-0.1.0.exe` (rebuild it with `git checkout v0.1.0-instalador && npm ci && npm run package` if you no longer have it; mark it as not latest).
 
 **Each version:**

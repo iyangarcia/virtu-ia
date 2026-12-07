@@ -45,7 +45,7 @@ const HOME_PAGE =
   '<!doctype html><html lang="es"><head><meta charset="utf-8"><title>VirtuIA</title>' +
   '<link rel="icon" type="image/png" sizes="128x128" href="/icon.png"></head><body>' +
   '<p>VirtuIA: conecta tu Campus Virtual con tu IA. ' +
-  '<a href="https://iyangarcia.github.io/uniovi-virtual-extension/">Guía de instalación</a></p></body></html>';
+  '<a href="https://iyangarcia.github.io/virtu-ia/">Guía de instalación</a></p></body></html>';
 
 const text = (status: number, body: string) =>
   new Response(body, { status, headers: { "content-type": "text/plain; charset=utf-8" } });

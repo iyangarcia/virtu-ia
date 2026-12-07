@@ -11,7 +11,7 @@ The extension syncs when you open the campus, if the last sync is older than 6 h
 
 ## For students
 
-Download page, with pictures: **<https://iyangarcia.github.io/uniovi-virtual-extension/>**. Download the zip, extract it to Documentos, then in `chrome://extensions` turn on *Modo Desarrollador* → *Cargar descomprimida* → pick the `uniovi-virtual` folder. A welcome page guides the rest.
+Download page, with pictures: **<https://iyangarcia.github.io/virtu-ia/>**. Download the zip, extract it to Documentos, then in `chrome://extensions` turn on *Modo Desarrollador* → *Cargar descomprimida* → pick the `uniovi-virtual` folder. A welcome page guides the rest.
 
 Full guide in Spanish (connecting each AI, the side panel and Mis apuntes, updates, privacy, troubleshooting): **[docs/USO-CON-IA-WEB.md](docs/USO-CON-IA-WEB.md)**.
 
