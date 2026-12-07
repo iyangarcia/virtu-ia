@@ -42,6 +42,7 @@ import {
   uploadRefusal,
 } from "./files/model.ts";
 import { getSettings, send, type Settings, type SyncState, TOO_BIG_KEY, type TooBigNotice } from "./messages.ts";
+import { STORE_BUILD } from "./flavor.ts";
 import { parseMaxFileMB } from "./settings.ts";
 import { idbStore } from "./store/idb.ts";
 import { updateNotice } from "./ui/dom.ts";
@@ -539,7 +540,8 @@ async function renderStatus(): Promise<void> {
   tooBigLine.hidden = !tooBigLine.textContent;
   if (tooBig && !tooBig.seen && document.visibilityState === "visible") void send({ type: "too-big-seen" }).catch(() => undefined);
 
-  const update = pendingUpdate(got[UPDATE_KEYS.update], VERSION);
+  // The store build has no update notice: the Chrome Web Store updates it.
+  const update = STORE_BUILD ? undefined : pendingUpdate(got[UPDATE_KEYS.update], VERSION);
   $("update").replaceChildren(...(update ? [updateNotice(update)] : []));
 }
 

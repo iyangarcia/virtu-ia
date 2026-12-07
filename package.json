@@ -7,6 +7,7 @@
   "engines": { "node": ">=22.18" },
   "scripts": {
     "build": "node scripts/build.mjs",
+    "build:store": "node scripts/build.mjs --store",
     "watch": "node scripts/build.mjs --watch",
     "typecheck": "tsc -p extension && tsc -p server && tsc -p relay",
     "test": "node --test --test-force-exit \"server/test/**/*.test.ts\" \"relay/test/**/*.test.ts\"",

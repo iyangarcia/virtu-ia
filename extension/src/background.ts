@@ -6,6 +6,7 @@ import { initAgent, startAgent } from "./agent/index.ts";
 import { AGENT_KEYS } from "./agent/state.ts";
 import { type BridgeDeps, DEV_BRIDGE_KEY, devBridgeOn, sendToBridge } from "./bridge.ts";
 import { knownFiles } from "./download.ts";
+import { STORE_BUILD } from "./flavor.ts";
 import { DEFAULT_SETTINGS, getSettings, type Message, type Reply, type Settings, settingsFrom, type SyncState, TOO_BIG_KEY, type TooBigNotice } from "./messages.ts";
 import { idbStore } from "./store/idb.ts";
 import { badge, SYNC_ERRORS } from "./ui/status.ts";
@@ -179,9 +180,11 @@ const UPDATE_ALARM = "update-check";
 /**
  * The unpacked extension can't auto-update: at most once a day, ask GitHub for the latest release
  * and store `update` when it is newer than this version (removed when it isn't). Failures are silent.
- * `force` (dev/test, via devLatestReleaseApi) skips the daily throttle.
+ * `force` (dev/test, via devLatestReleaseApi) skips the daily throttle. Never in the store build:
+ * the Chrome Web Store updates it.
  */
 async function checkForUpdate(force = false) {
+  if (STORE_BUILD) return;
   const got = await chrome.storage.local.get([UPDATE_KEYS.checkedAt, UPDATE_KEYS.devApi]);
   const now = Date.now();
   if (!force && !shouldCheck(got[UPDATE_KEYS.checkedAt], now)) return;
@@ -392,7 +395,8 @@ async function ensureAlarms() {
   // Developers only (devBridge): delivers a stored snapshot as soon as the dev server starts.
   if (!(await bridgeDeps.isOn())) await chrome.alarms.clear("bridge-flush");
   else if (!(await chrome.alarms.get("bridge-flush"))) await chrome.alarms.create("bridge-flush", { periodInMinutes: 1 });
-  if (!(await chrome.alarms.get(UPDATE_ALARM))) await chrome.alarms.create(UPDATE_ALARM, { delayInMinutes: 1, periodInMinutes: 360 });
+  if (STORE_BUILD) await chrome.alarms.clear(UPDATE_ALARM);
+  else if (!(await chrome.alarms.get(UPDATE_ALARM))) await chrome.alarms.create(UPDATE_ALARM, { delayInMinutes: 1, periodInMinutes: 360 });
 }
 
 // ---------------------------------------------------------------- side panel
