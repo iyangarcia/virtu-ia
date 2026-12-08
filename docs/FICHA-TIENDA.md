@@ -77,7 +77,7 @@ Acceder a tu Campus Virtual de la Universidad de Oviedo desde tu IA: VirtuIA gua
 
 **Datos que recoge** (marcar):
 
-- [x] **Información de identificación personal**: las notas y los grupos del estudiante (las notas solo si lo permite en Ajustes), y los nombres de sus profesores y de quien firma cada aviso del foro.
+- [x] **Información de identificación personal**: las notas y los grupos del estudiante (las notas solo si lo permite en Ajustes), y los nombres de sus profesores y de quien publica en los foros de avisos. Los mensajes de otros estudiantes se guardan sin su nombre.
 - [x] **Comunicaciones personales**: mensajes de los foros de sus asignaturas.
 - [x] **Contenido del sitio web**: archivos, páginas y avisos de sus asignaturas en el campus.
 - [ ] Salud, información financiera, autenticación, ubicación, historial web, actividad del usuario: no.

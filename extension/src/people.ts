@@ -5,8 +5,10 @@
 // - /user/index.php?id=<course>&roleid=3&perpage=5000: participants filtered to "Profesor". When the
 //   role filter matches nobody, the page ignores it and lists everyone: rows are filtered by role here.
 // - /user/view.php?course=<course> (no id: the student's own course profile): "Grupo" lists their groups.
-// Privacy: other students are never returned. Only rows whose role is a teacher role leave this module.
-import type { GradeItem, Teacher } from "../../shared/types.ts";
+// Privacy: other students are never returned. Only rows whose role is a teacher role leave this module,
+// and forum posts by anyone who isn't a teacher lose their author's name (forum-authors.ts).
+import type { GradeItem } from "../../shared/types.ts";
+import { type ParsedTeacher, userIdOf } from "./forum-authors.ts";
 
 /** Text of a cell without screen-reader-only duplicates, whitespace collapsed. */
 function cellText(el: Element | null | undefined): string {
@@ -63,22 +65,24 @@ function column(table: Element, re: RegExp): number {
 }
 
 /** Teachers on a participants page. Every other row (students) is dropped here. */
-export function parseTeachers(doc: Document, courseId: number): Teacher[] {
+export function parseTeachers(doc: Document, courseId: number): ParsedTeacher[] {
   const table = doc.querySelector("table#participants");
   if (!table) return [];
   const roleCol = column(table, /^roles?$/i);
   const groupCol = column(table, /^(grupos?|groups?)$/i);
   if (roleCol < 0) return [];
-  const out: Teacher[] = [];
+  const out: ParsedTeacher[] = [];
   for (const tr of table.querySelectorAll("tbody tr")) {
     if (tr.classList.contains("emptyrow")) continue;
     const cells = tr.querySelectorAll(":scope > td, :scope > th");
     const role = cellText(cells[roleCol]);
     if (!TEACHER_ROLE.test(role)) continue;
-    const name = cellText(tr.querySelector('a[href*="/user/view.php"]'));
+    const link = tr.querySelector('a[href*="/user/view.php"]');
+    const name = cellText(link);
     if (!name) continue;
     const groups = groupCol < 0 ? [] : splitGroups(cellText(cells[groupCol]));
-    out.push({ courseId, name, role, groups });
+    const userId = userIdOf(link?.getAttribute("href"));
+    out.push({ courseId, name, role, groups, ...(userId ? { userId } : {}) });
   }
   return out;
 }

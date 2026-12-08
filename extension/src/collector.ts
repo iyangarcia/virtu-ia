@@ -1,6 +1,7 @@
-import type { Assignment, CalendarEvent, Course, ForumPost, GradeItem, Resource, Snapshot, Teacher } from "../../shared/types.ts";
+import type { Assignment, CalendarEvent, Course, GradeItem, Resource, Snapshot, Teacher } from "../../shared/types.ts";
 import { activityTextPath, elementText, linkedFiles, linkTarget, mainRegion, textFilename, wantsText } from "./activity.ts";
 import { htmlToText, MoodleClient, MoodleError } from "./moodle.ts";
+import { hideClassmateNames, type ParsedTeacher, type RawPost, userIdOf } from "./forum-authors.ts";
 import { parseGradeReport, parseMyGroups, parseTeachers } from "./people.ts";
 
 export interface CollectOptions {
@@ -65,7 +66,7 @@ export async function collect(client: MoodleClient, opts: CollectOptions): Promi
   });
 
   opts.onProgress("Leyendo foros…");
-  const posts: ForumPost[] = [];
+  const posts: RawPost[] = [];
   done = 0;
   await mapLimit(forums, 3, async (forum) => {
     posts.push(...(await getForumPosts(client, forum, warn)));
@@ -80,7 +81,7 @@ export async function collect(client: MoodleClient, opts: CollectOptions): Promi
 
   opts.onProgress("Leyendo notas y profesores…");
   const grades: GradeItem[] = [];
-  const teachers: Teacher[] = [];
+  const teachers: ParsedTeacher[] = [];
   const myGroups: Record<number, string[]> = {};
   await mapLimit(courses, 3, async (course) => {
     if (opts.grades) grades.push(...(await getGrades(client, course, warn)));
@@ -94,11 +95,12 @@ export async function collect(client: MoodleClient, opts: CollectOptions): Promi
     siteUrl: client.wwwroot,
     courses,
     resources,
-    posts,
+    // Read after the forums: only now is it known which authors are teachers (SPEC 2.2).
+    posts: hideClassmateNames(posts, teachers),
     assignments,
     events,
     ...(opts.grades ? { grades } : {}),
-    teachers,
+    teachers: teachers.map(({ userId: _userId, ...t }): Teacher => t),
     myGroups,
     warnings: [...warnings],
   };
@@ -363,8 +365,8 @@ async function scrapeFolder(
 
 // ---------------------------------------------------------------- forums
 
-async function getForumPosts(client: MoodleClient, forum: ForumRef, warn: Warn): Promise<ForumPost[]> {
-  const posts: ForumPost[] = [];
+async function getForumPosts(client: MoodleClient, forum: ForumRef, warn: Warn): Promise<RawPost[]> {
+  const posts: RawPost[] = [];
   // Discussion list from the forum page (Uniovi has mod_forum_get_forum_discussions turned off,
   // so it is never called), then every post of each discussion.
   try {
@@ -390,12 +392,12 @@ async function getDiscussionPosts(
   discussionId: number,
   warn: Warn,
   excludeId?: number,
-): Promise<ForumPost[]> {
+): Promise<RawPost[]> {
   const url = (p: number) => client.absolute(`/mod/forum/discuss.php?d=${discussionId}#p${p}`);
   const base = { discussionId, courseId: forum.courseId, forumName: forum.name };
   try {
     const data = await client.call<{
-      posts: Array<{ id: number; subject: string; message: string; timecreated: number; author: { fullname: string } }>;
+      posts: Array<{ id: number; subject: string; message: string; timecreated: number; author: { id?: number; fullname: string } }>;
     }>("mod_forum_get_discussion_posts", { discussionid: discussionId, sortby: "created", sortdirection: "ASC" });
     return data.posts
       .filter((p) => p.id !== excludeId)
@@ -404,6 +406,7 @@ async function getDiscussionPosts(
         id: p.id,
         subject: htmlToText(p.subject),
         author: p.author.fullname,
+        ...(p.author.id ? { authorId: p.author.id } : {}),
         created: p.timecreated,
         message: htmlToText(p.message),
         url: url(p.id),
@@ -416,13 +419,14 @@ async function getDiscussionPosts(
     const page = await client.page(`/mod/forum/discuss.php?d=${discussionId}`);
     // In Moodle 4.x a post matches both [data-region="post"] and an inner .forumpost, and
     // threaded replies are nested inside their parent: dedupe by id, first match wins.
-    const byId = new Map<number, ForumPost>();
+    const byId = new Map<number, RawPost>();
     page.querySelectorAll<HTMLElement>("[data-post-id]").forEach((el) => {
       const id = Number(el.getAttribute("data-post-id"));
       if (!id || id === excludeId || byId.has(id)) return;
       const subject = el.querySelector('[data-region-content="forum-post-core-subject"], .subject')?.textContent?.trim() ?? "";
-      const author =
-        [...el.querySelectorAll('a[href*="/user/view.php"]')].map((a) => a.textContent?.trim()).find(Boolean) ?? "";
+      const authorLink = [...el.querySelectorAll('a[href*="/user/view.php"]')].find((a) => a.textContent?.trim());
+      const author = authorLink?.textContent?.trim() ?? "";
+      const authorId = userIdOf(authorLink?.getAttribute("href"));
       const time = el.querySelector("time")?.getAttribute("datetime");
       const content = el.querySelector(".post-content-container, .posting");
       byId.set(id, {
@@ -430,6 +434,7 @@ async function getDiscussionPosts(
         id,
         subject,
         author,
+        ...(authorId ? { authorId } : {}),
         created: time ? Math.floor(Date.parse(time) / 1000) : 0,
         message: content ? htmlToText(content.innerHTML) : "",
         url: url(id),
@@ -454,8 +459,8 @@ async function getGrades(client: MoodleClient, course: Course, warn: Warn): Prom
 }
 
 /** Teacher roles only (3 = Profesor, 4 = Profesor sin permiso de edición); parseTeachers drops anyone else. */
-async function getTeachers(client: MoodleClient, course: Course, warn: Warn): Promise<Teacher[]> {
-  const byName = new Map<string, Teacher>();
+async function getTeachers(client: MoodleClient, course: Course, warn: Warn): Promise<ParsedTeacher[]> {
+  const byName = new Map<string, ParsedTeacher>();
   for (const roleid of [3, 4]) {
     try {
       const doc = await client.page(`/user/index.php?id=${course.id}&roleid=${roleid}&perpage=5000`);
