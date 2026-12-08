@@ -17,14 +17,14 @@ const ORDER: AiId[] = ["chatgpt", "claude", "gemini"];
 
 /** What the AI's box says after its button filled the form; a function when it depends on how far the fill got. */
 const DONE: Record<AiId, string | ((result: FillResult) => string)> = {
-  chatgpt: "✓ Listo: en la pestaña de ChatGPT revisa los datos (Autenticación: «Sin autenticación»), marca el aviso y pulsa tú «Crear como complemento».",
-  claude: "✓ Listo: en la pestaña de Claude revisa los datos y pulsa tú «Continue» (o «Añadir»).",
+  chatgpt: "Listo: en la pestaña de ChatGPT revisa los datos (Autenticación: «Sin autenticación»), marca el aviso y pulsa tú «Crear como complemento».",
+  claude: "Listo: en la pestaña de Claude revisa los datos y pulsa tú «Continue» (o «Añadir»).",
   gemini: (r) =>
     r.advanced
-      ? "✓ Enlace pegado: en la pestaña de Gemini marca tú el aviso y pulsa «Connect». Después escribo yo el nombre; revísalo y pulsa «Connect» otra vez."
+      ? "Enlace pegado: en la pestaña de Gemini marca tú el aviso y pulsa «Connect». Después escribo yo el nombre; revísalo y pulsa «Connect» otra vez."
       : r.name
-        ? "✓ Listo: en la pestaña de Gemini revisa los datos y pulsa tú el botón para añadirla."
-        : "✓ Enlace pegado: en la pestaña de Gemini pulsa «Next», marca el aviso y pulsa «Connect». Después escribo yo el nombre.",
+        ? "Listo: en la pestaña de Gemini revisa los datos y pulsa tú el botón para añadirla."
+        : "Enlace pegado: en la pestaña de Gemini pulsa «Next», marca el aviso y pulsa «Connect». Después escribo yo el nombre.",
 };
 
 const FAIL = "No pude rellenarlo solo: el enlace está copiado, pégalo en el campo URL (Ctrl+V)";
@@ -93,7 +93,7 @@ $("rotateYes").addEventListener("click", async () => {
     $<HTMLInputElement>("linkBox").value = url;
     $("confirmRotate").hidden = true;
     const copied = await copyText(url);
-    flash($("rotate"), copied ? "Enlace cambiado y copiado ✓" : "Enlace cambiado ✓", 2500);
+    flash($("rotate"), copied ? "Enlace cambiado y copiado" : "Enlace cambiado", 2500);
   } catch {
     $("confirmRotate").hidden = true;
     flash($("rotate"), "No se pudo cambiar el enlace", 2500);
