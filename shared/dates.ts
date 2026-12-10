@@ -111,6 +111,9 @@ export function findDates(text: string, postedAt: Date): DateMention[] {
     // Part of a longer number sequence (ISO date, phone number, version string)
     if (/\d[/\-.]$/.test(text.slice(Math.max(0, m.index! - 2), m.index!))) continue;
     if (/^[/\-.]\d/.test(text.slice(m.index! + m[0].length, m.index! + m[0].length + 2))) continue;
+    // A room or office, not a date: "AULA A-2-02", "despacho D-2-04", "aula 1-05" (SPEC 7.3)
+    const lead = text.slice(Math.max(0, m.index! - 16), m.index!);
+    if (/\p{L}[/\-.]$/u.test(lead) || /\b(aula|despacho|sala|laboratorio|lab)\.?\s*$/i.test(lead)) continue;
     const day = Number(m[1]);
     const month = Number(m[2]);
     // "10.30" is a time, not a date

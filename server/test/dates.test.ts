@@ -46,3 +46,14 @@ test("ignores times that look like dates and invalid dates", () => {
   assert.equal(findDates("Nos vemos a las 10.30 en clase", posted).length, 0);
   assert.equal(findDates("Versión 31/02", posted).length, 0);
 });
+
+test("rooms and offices are not dates: AULA A-2-02, despacho D-2-04 (SPEC 7.3)", () => {
+  const exam = findDates("El examen parcial de Lógica tendrá lugar el VIERNES 20/11/2026 a las 14:00. Los grupos de español realizarán el examen en el AULA A-2-02.", posted);
+  assert.deepEqual(exam.map((d) => d.date), ["2026-11-20"]);
+  const review = findDates("La revisión tendrá lugar el lunes 23 a partir de las 10:30 en el despacho D-2-04.", posted);
+  assert.deepEqual(review, []);
+  assert.deepEqual(findDates("Examen en el aula 1-05, sala 3/12.", posted), []);
+  // Dates written with dashes still count.
+  assert.deepEqual(findDates("Entrega el 15-01-2027.", posted).map((d) => d.date), ["2027-01-15"]);
+  assert.deepEqual(findDates("Examen: 2-02-2027", posted).map((d) => d.date), ["2027-02-02"]);
+});
