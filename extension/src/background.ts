@@ -406,6 +406,9 @@ async function ensureAlarms() {
 void chrome.sidePanel?.setPanelBehavior({ openPanelOnActionClick: true }).catch((e) => console.warn("[uniovi] side panel", e));
 
 chrome.runtime.onInstalled.addListener(({ reason }) => {
+  // Updated or reloaded in the middle of a sync: the campus tab's old script can no longer report
+  // the end, so the panel would say «Actualizando…» forever and block every sync (SPEC 7.5).
+  void markCutShort();
   void ensureAlarms();
   void startAgent();
   // «Conectar con mi IA» is no longer in «Ajustes» (SPEC 4.3): whoever had switched it off gets it back on,
