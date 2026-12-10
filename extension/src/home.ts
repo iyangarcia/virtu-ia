@@ -26,6 +26,7 @@ import {
   groupEntries,
   cleanSnippet,
   displayTitle,
+  fileType,
   hitPage,
   pageUrl,
   viewerPath,
@@ -146,6 +147,14 @@ async function viewer(key: string, page?: number): Promise<void> {
   }
   document.title = displayTitle(f.resource);
   document.body.classList.add("viewer");
+  // Text (and HTML, shown as text) goes straight into the page, in the panel's own light or dark
+  // colours: inside an iframe Chrome may paint white text on the frame's white background (SPEC 7.1).
+  if (fileType(f.resource.filename ?? f.path, f.contentType) === "text") {
+    URL.revokeObjectURL(url);
+    const blob = await idbStore.fileBlob(key);
+    document.body.append(el("pre", { className: "viewer-text", text: blob ? await blob.text() : "" }));
+    return;
+  }
   const frame = el("iframe");
   frame.title = document.title;
   frame.src = pageUrl(url, page);
