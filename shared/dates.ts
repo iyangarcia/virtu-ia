@@ -11,6 +11,39 @@ export interface DateMention {
   time?: string;
   kind: DateKind;
   snippet: string;
+  /** Which exam the words just before the date name, e.g. "2|teoria" or "final|" (see examLabel). */
+  label?: string;
+}
+
+const ORDINALS: Record<string, string> = { primer: "1", primero: "1", primera: "1", segundo: "2", segunda: "2", tercer: "3", tercero: "3", tercera: "3", cuarto: "4", cuarta: "4" };
+const ORD = "primer[oa]?|segund[oa]|tercer[oa]?|cuart[oa]|[1-4](?:º|ª|o|er)?";
+const EXAM_KIND = "parcial|examen|prueba|control";
+const AREA = "teoria|practicas|laboratorio|theory|lab";
+// "segundo parcial de teoría" / "2º examen de prácticas"
+const LABEL_ORD_FIRST = new RegExp(`\\b(${ORD})\\s+(?:${EXAM_KIND})(?:\\s+(?:de\\s+|del\\s+)?(${AREA})\\b)?`, "g");
+// "Parcial 2 de Teoría" / "examen final"
+const LABEL_KIND_FIRST = new RegExp(`\\b(?:${EXAM_KIND})\\s+(?:n[º.o]?\\s*)?(${ORD}|final)\\b(?:\\s+(?:de\\s+|del\\s+)?(${AREA})\\b)?`, "g");
+// Where an earlier date ends, so its label isn't taken for the next date.
+const DATE_LIKE = /\d{1,2}[/\-.]\d{1,2}(?:[/\-.]\d{2,4})?|\d{1,2}\s+(?:de\s+)?(?:enero|febrero|marzo|abril|mayo|junio|julio|agosto|sep?tiembre|octubre|noviembre|diciembre)/g;
+
+/**
+ * The exam named just before a date, so two announcements of the same exam can be matched (SPEC 7.3):
+ * "segundo parcial de teoría" and "Parcial 2 de Teoría" are both "2|teoria". Undefined when the
+ * text doesn't say which exam.
+ */
+export function examLabel(lead: string): string | undefined {
+  let s = lead.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
+  let cut = 0;
+  for (const m of s.matchAll(DATE_LIKE)) cut = m.index! + m[0].length;
+  s = s.slice(cut);
+  let best: { at: number; ord: string; area?: string } | undefined;
+  for (const re of [LABEL_ORD_FIRST, LABEL_KIND_FIRST]) {
+    for (const m of s.matchAll(re)) if (!best || m.index! > best.at) best = { at: m.index!, ord: m[1]!, area: m[2] };
+  }
+  if (!best) return undefined;
+  const ord = ORDINALS[best.ord] ?? (best.ord === "final" ? "final" : best.ord.replace(/\D/g, ""));
+  const area = best.area === "theory" ? "teoria" : best.area === "lab" || best.area === "laboratorio" ? "practicas" : (best.area ?? "");
+  return `${ord}|${area}`;
 }
 
 const MONTHS: Record<string, number> = {
@@ -98,7 +131,8 @@ export function findDates(text: string, postedAt: Date): DateMention[] {
     const id = `${date}|${time ?? ""}`;
     if (seen.has(id)) return;
     seen.add(id);
-    out.push({ date, time, kind, snippet: context.replace(/\s+/g, " ").trim() });
+    const label = examLabel(text.slice(Math.max(0, index - 120), index));
+    out.push({ date, time, kind, snippet: context.replace(/\s+/g, " ").trim(), ...(label ? { label } : {}) });
   };
 
   for (const m of text.matchAll(TEXT_DATE)) {

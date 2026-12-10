@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { findDates } from "../../shared/dates.ts";
+import { examLabel, findDates } from "../../shared/dates.ts";
 
 const posted = new Date("2026-11-10T09:00:00Z");
 
@@ -68,4 +68,13 @@ test("school notices (becas, movilidad) are not exams; a real exam still is (SPE
   assert.equal(exam?.kind, "exam");
   const [makeup] = findDates("Recuperación del parcial para quien tenga beca deportiva: 20 de enero de 2027.", posted);
   assert.equal(makeup?.kind, "exam");
+});
+
+test("examLabel: the same exam written two ways gets one label; no label when the text doesn't say (SPEC 7.3)", () => {
+  assert.equal(examLabel("os confirmamos que el segundo parcial de teoría se realizará el jueves "), "2|teoria");
+  assert.equal(examLabel("Parcial 1 de Prácticas: 13/11/2026: Tanda 1: 09:00 a 11:00 Parcial 2 de Teoría: "), "2|teoria");
+  assert.equal(examLabel("El 2º examen de laboratorio será el "), "2|practicas");
+  assert.equal(examLabel("El examen final será el "), "final|");
+  assert.equal(examLabel("Parcial 1 de Teoría: 10/11/2026 13:30 y la revisión el "), undefined, "a label before an earlier date belongs to that date");
+  assert.equal(examLabel("La revisión será el "), undefined);
 });

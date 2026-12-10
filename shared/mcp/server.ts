@@ -368,7 +368,7 @@ export function createMcpServer(store: DataStore, { remote = false, version = "0
       title: "Exam dates",
       annotations: READ_ONLY,
       description:
-        "Exam dates found in calendar events and in forum announcements (detected heuristically from Spanish text, e.g. 'el examen final será el 15 de enero a las 10:00'). Each forum-derived date includes the snippet and post link: confirm by reading the snippet, as detection can over-report.",
+        "Exam dates found in calendar events and in forum announcements (detected heuristically from Spanish text, e.g. 'el examen final será el 15 de enero a las 10:00'). Each forum-derived date includes the snippet and post link: confirm by reading the snippet, as detection can over-report. A date with supersededBy was changed by a newer announcement of the same exam: give the newer date.",
       inputSchema: {
         course: courseArg,
         includePast: z.boolean().optional().describe("Include dates already past (default false)."),
@@ -380,7 +380,10 @@ export function createMcpServer(store: DataStore, { remote = false, version = "0
       const ids = new Set(matchCourses(s, course).map((c) => c.id));
       const courseName = (id?: number) => s.courses.find((c) => c.id === id)?.shortname;
       const today = new Date(Date.now() - 86400_000).toISOString().slice(0, 10);
-      const out: Array<{ date: string; time?: string; course?: string; kind: string; source: string; title: string; snippet?: string; url?: string }> = [];
+      type ExamDate = { date: string; time?: string; course?: string; kind: string; source: string; title: string; snippet?: string; url?: string; supersededBy?: { date: string; time?: string; url?: string } };
+      const out: ExamDate[] = [];
+      // Forum dates that name their exam (e.g. "segundo parcial de teoría"), to find the newest announcement of each.
+      const labelled: Array<{ entry: ExamDate; key: string; created: number }> = [];
 
       const examWord = /ex[aá]men|parcial|prueba|convocatoria|final|recuperaci/i;
       for (const e of s.events) {
@@ -393,7 +396,7 @@ export function createMcpServer(store: DataStore, { remote = false, version = "0
         if (!ids.has(p.courseId)) continue;
         for (const m of findDates(`${p.subject}\n${p.message}`, new Date(p.created * 1000))) {
           if (m.kind !== "exam" && !(includeDeadlines && m.kind === "deadline")) continue;
-          out.push({
+          const entry: ExamDate = {
             date: m.date,
             time: m.time,
             course: courseName(p.courseId),
@@ -402,8 +405,19 @@ export function createMcpServer(store: DataStore, { remote = false, version = "0
             title: p.subject,
             snippet: m.snippet,
             url: p.url,
-          });
+          };
+          out.push(entry);
+          if (m.kind === "exam" && m.label) labelled.push({ entry, key: `${p.courseId}|${m.label}`, created: p.created });
         }
+      }
+      // Two announcements of the same exam with different dates: the newest one counts and the
+      // older date is marked as replaced, never dropped, since the match is a guess (SPEC 7.3).
+      for (const a of labelled) {
+        const newest = labelled.filter((b) => b.key === a.key).reduce((x, y) => (y.created > x.created ? y : x));
+        if (newest.created <= a.created) continue;
+        const newestDates = labelled.filter((b) => b.key === a.key && b.created === newest.created);
+        if (newestDates.some((b) => b.entry.date === a.entry.date)) continue;
+        a.entry.supersededBy = { date: newest.entry.date, time: newest.entry.time, url: newest.entry.url };
       }
       const list = out.filter((x) => includePast || x.date >= today).sort((a, b) => a.date.localeCompare(b.date));
       return ok(list.length ? list : "No exam dates found. Try includePast or search_forums for 'examen'.");

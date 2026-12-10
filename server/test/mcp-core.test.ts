@@ -397,3 +397,27 @@ test("search_forums: 15 posts by default, excerpts flattened and cut at 300 char
     await c.close();
   }
 });
+
+test("get_exam_dates: an exam announced again with a new date marks the older date as replaced, never drops it (SPEC 7.3)", async () => {
+  const { store } = memoryStore();
+  const client = await connect(store, true);
+  const saved = snap.posts;
+  const post = (id: number, created: string, subject: string, message: string) => ({
+    id, discussionId: id, courseId: 1, forumName: "Novedades", subject, author: "PROFESOR", created: Date.parse(created) / 1000, message, url: `https://campus/p/${id}`,
+  });
+  snap.posts = [
+    post(1, "2026-10-15T12:00:00Z", "Cambios en fechas de examen", "Las fechas quedan así:\nParcial 1 de Teoría: 10/11/2026 13:30\nParcial 2 de Teoría: 18/12/2026 17:30\nParcial 2 de Prácticas: 11/01/2027 18:00"),
+    post(2, "2026-12-03T15:00:00Z", "Segundo examen de teoría", "Os confirmamos que el segundo parcial de teoría se realizará el jueves 10 de diciembre de 17:00 a 18:00."),
+  ];
+  try {
+    const list = JSON.parse(text(await client.callTool({ name: "get_exam_dates", arguments: { includePast: true } }))) as Array<{ date: string; supersededBy?: { date: string; url: string } }>;
+    const byDate = Object.fromEntries(list.map((d) => [d.date, d]));
+    assert.deepEqual(byDate["2026-12-18"]?.supersededBy, { date: "2026-12-10", time: "17:00", url: "https://campus/p/2" });
+    assert.equal(byDate["2026-12-10"]?.supersededBy, undefined, "the newest announcement counts");
+    assert.equal(byDate["2027-01-11"]?.supersededBy, undefined, "another exam (prácticas) is untouched");
+    assert.equal(byDate["2026-11-10"]?.supersededBy, undefined, "the first theory exam is untouched");
+  } finally {
+    snap.posts = saved;
+    await client.close();
+  }
+});
