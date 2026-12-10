@@ -54,8 +54,13 @@ function valid(y: number, m: number, d: number) {
   return dt.getUTCMonth() === m - 1;
 }
 
+// School notices (scholarships, mobility, internship applications) use "convocatoria" and
+// "prueba" without being exams (SPEC 7.3). Only "examen"/"parcial" still make them one.
+const NOTICE_WORDS = /\b(becas?|movilidad|sicue|erasmus|inscripci[oó]n|solicitud(es)?|remuneraci[oó]n|entrevistas?)\b/i;
+const STRONG_EXAM_WORDS = /\b(ex[aá]men(es)?|parcial(es)?)\b/i;
+
 export function classify(s: string): DateKind | undefined {
-  if (EXAM_WORDS.test(s)) return "exam";
+  if (EXAM_WORDS.test(s) && (!NOTICE_WORDS.test(s) || STRONG_EXAM_WORDS.test(s))) return "exam";
   if (DEADLINE_WORDS.test(s)) return "deadline";
   return undefined;
 }

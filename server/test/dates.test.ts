@@ -57,3 +57,15 @@ test("rooms and offices are not dates: AULA A-2-02, despacho D-2-04 (SPEC 7.3)",
   assert.deepEqual(findDates("Entrega el 15-01-2027.", posted).map((d) => d.date), ["2027-01-15"]);
   assert.deepEqual(findDates("Examen: 2-02-2027", posted).map((d) => d.date), ["2027-02-02"]);
 });
+
+test("school notices (becas, movilidad) are not exams; a real exam still is (SPEC 7.3)", () => {
+  const sepi = findDates(
+    "Nueva convocatoria beca Fundación SEPI\nEstimados estudiantes: Os comunicamos una nueva convocatoria de becas de la Fundación SEPI. El inicio de la beca está previsto para el 1 de marzo de 2027. Las entrevistas se realizarán a partir del día 22 de enero de 2027. Recepción de solicitudes hasta el domingo 10 de enero de 2027.",
+    posted,
+  );
+  assert.ok(sepi.length > 0 && sepi.every((d) => d.kind !== "exam"), JSON.stringify(sepi.map((d) => d.kind)));
+  const [exam] = findDates("Convocatoria de enero: el examen final será el 15 de enero de 2027.", posted);
+  assert.equal(exam?.kind, "exam");
+  const [makeup] = findDates("Recuperación del parcial para quien tenga beca deportiva: 20 de enero de 2027.", posted);
+  assert.equal(makeup?.kind, "exam");
+});
