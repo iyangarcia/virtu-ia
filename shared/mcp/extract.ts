@@ -378,6 +378,41 @@ export function odsText(bytes: Uint8Array): string {
   return text.length > XLSX_MAX_CHARS ? `${text.slice(0, XLSX_MAX_CHARS)}\n[spreadsheet cut at ${XLSX_MAX_CHARS} characters]` : text;
 }
 
+const HTML_ENTITIES: Record<string, string> = {
+  nbsp: " ", amp: "&", lt: "<", gt: ">", quot: '"', apos: "'",
+  aacute: "á", eacute: "é", iacute: "í", oacute: "ó", uacute: "ú", Aacute: "Á", Eacute: "É", Iacute: "Í", Oacute: "Ó", Uacute: "Ú",
+  ntilde: "ñ", Ntilde: "Ñ", uuml: "ü", Uuml: "Ü", iexcl: "¡", iquest: "¿", ordm: "º", ordf: "ª", euro: "€", deg: "°",
+  laquo: "«", raquo: "»", middot: "·", hellip: "…", ndash: "–", mdash: "—", lsquo: "‘", rsquo: "’", ldquo: "“", rdquo: "”", bull: "•", times: "×",
+};
+
+/** Said instead of nothing, for an HTML page whose content only appears when its scripts run in the browser. */
+export const HTML_NO_TEXT = "[This HTML file has no readable text: its content is built by scripts in the browser. Open it on the campus.]";
+
+/**
+ * The readable text of an HTML file, without markup, scripts or styles (SPEC 3.5: the AI's context
+ * isn't spent on markup). Block elements become line breaks, table cells are separated by " | ".
+ * No DOM: the extension's background has none, so it's done with patterns.
+ */
+export function htmlText(html: string): string {
+  const text = html
+    .replace(/\r\n?/g, "\n")
+    .replace(/<!--[\s\S]*?-->/g, " ")
+    .replace(/<(script|style|noscript|template|svg|head)\b[\s\S]*?<\/\1\s*>/gi, " ")
+    .replace(/<(br|hr)\b[^>]*>/gi, "\n")
+    .replace(/<\/?(p|div|section|article|header|footer|main|nav|aside|h[1-6]|li|ul|ol|dl|dt|dd|tr|table|thead|tbody|pre|blockquote|figure|figcaption)\b[^>]*>/gi, "\n")
+    .replace(/<\/(td|th)\s*>/gi, " | ")
+    .replace(/<[^>]*>/g, " ")
+    .replace(/&#x([0-9a-f]+);/gi, (_, h: string) => String.fromCodePoint(parseInt(h, 16)))
+    .replace(/&#(\d+);/g, (_, n: string) => String.fromCodePoint(Number(n)))
+    .replace(/&([a-z]+);/gi, (m, name: string) => HTML_ENTITIES[name] ?? m)
+    .split("\n")
+    .map((l) => l.replace(/[ \t ]+/g, " ").replace(/^[ |]+|[ |]+$/g, ""))
+    .join("\n")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+  return text || HTML_NO_TEXT;
+}
+
 /** Extracts text from raw bytes of the given kind (no caching). */
 export async function extractBytes(kind: Exclude<FileKind, "other">, bytes: Uint8Array): Promise<string> {
   return kind === "pdf" ? await pdfText(bytes)
@@ -387,6 +422,7 @@ export async function extractBytes(kind: Exclude<FileKind, "other">, bytes: Uint
     : kind === "odt" ? odtText(bytes)
     : kind === "odp" ? odpText(bytes)
     : kind === "ods" ? odsText(bytes)
+    : kind === "html" ? htmlText(new TextDecoder().decode(bytes))
     : new TextDecoder().decode(bytes);
 }
 
@@ -403,9 +439,10 @@ function inFlightOf(store: DataStore): Map<string, Promise<string | null>> {
 
 /** Returns extracted text, or null when the format is not supported. Cached in the store. */
 export async function textOf(store: DataStore, f: StoredFile): Promise<string | null> {
-  const cached = await store.readText(f);
-  if (cached !== null) return cached;
   const kind = kindOf(f);
+  const cached = await store.readText(f);
+  // HTML read as plain text before htmlText existed starts with markup: extract it again.
+  if (cached !== null && !(kind === "html" && cached.trimStart().startsWith("<"))) return cached;
   if (kind === "other") return null;
   const inFlight = inFlightOf(store);
   const id = `${f.key}|${f.timemodified}|${f.size}`;

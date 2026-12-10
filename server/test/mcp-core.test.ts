@@ -4,7 +4,7 @@ import { test } from "node:test";
 import { strToU8, zipSync } from "fflate";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
-import { extname, kindOf, textOf, warmTextCache } from "../../shared/mcp/extract.ts";
+import { extname, HTML_NO_TEXT, htmlText, kindOf, textOf, warmTextCache } from "../../shared/mcp/extract.ts";
 import { searchBudget, searchMaterials } from "../../shared/mcp/search.ts";
 import { createMcpServer } from "../../shared/mcp/server.ts";
 import type { DataStore, StoredFile } from "../../shared/mcp/store.ts";
@@ -115,7 +115,7 @@ test("extname and kindOf work without node:path", () => {
 });
 
 test("code and text files the extension downloads are read as text, whatever type the campus sends", () => {
-  for (const name of ["main.cpp", "util.h", "apuntes.tex", "config.yaml", "ej.ipynb", "script.R", "datos.tsv", "web.htm"]) {
+  for (const name of ["main.cpp", "util.h", "apuntes.tex", "config.yaml", "ej.ipynb", "script.R", "datos.tsv"]) {
     assert.equal(kindOf({ path: `files/x/${name}`, contentType: "application/octet-stream" }), "text", name);
   }
   assert.equal(kindOf({ path: "files/x/foto.png", contentType: "application/octet-stream" }), "other");
@@ -420,4 +420,40 @@ test("get_exam_dates: an exam announced again with a new date marks the older da
     snap.posts = saved;
     await client.close();
   }
+});
+
+test("htmlText: a teacher's HTML guide reaches the AI as text, without markup, scripts or styles (SPEC 3.5)", () => {
+  const guide = `<!DOCTYPE html><html><head><title>Guía</title><style>body{color:red}</style><link rel="stylesheet" href="x.css"></head>
+<body><!-- nav --><script>var secret = "no";</script>
+<h1>Tecnolog&iacute;a Electr&oacute;nica</h1><p>1. Simulador <b>LTspice</b>&nbsp;&mdash; paso&nbsp;1</p>
+<ul><li>Creaci&#243;n</li><li>An&#xE1;lisis</li></ul>
+<table><tr><th>Tema</th><th>Semana</th></tr><tr><td>Diodos</td><td>3</td></tr></table></body></html>`;
+  assert.equal(htmlText(guide), "Tecnología Electrónica\n\n1. Simulador LTspice — paso 1\n\nCreación\n\nAnálisis\n\nTema | Semana\n\nDiodos | 3");
+  // Windows line endings leave no extra blank lines.
+  assert.equal(htmlText("<p>Uno</p>\r\n\r\n\r\n<p>Dos</p>\r\n"), "Uno\n\nDos");
+  // A page that only builds its content with scripts: a short note instead of 1 MB of code.
+  assert.equal(htmlText(`<html><head><script src="main.js"></script></head><body><div id="root"></div><script>${"x".repeat(5000)}</script></body></html>`), HTML_NO_TEXT);
+});
+
+test("kindOf: .html/.htm and text/html are html; other text stays text", () => {
+  const f = (path: string, contentType = "application/octet-stream") => ({ path, contentType });
+  assert.equal(kindOf(f("files/TEC/topic5.html")), "html");
+  assert.equal(kindOf(f("files/TEC/Guia.HTM")), "html");
+  assert.equal(kindOf(f("files/TEC/sin-extension", "text/html;charset=UTF-8")), "html");
+  assert.equal(kindOf(f("files/TEC/notas.txt", "text/plain")), "text");
+});
+
+test("textOf: HTML cached as raw markup (before htmlText) is read again as text", async () => {
+  const html = "<html><body><p>Hola</p></body></html>";
+  const file: StoredFile = { key: "9:/g.html", path: "files/FIS/T/g.html", size: html.length, contentType: "text/html", timemodified: 1, storedAt: 1, resource: resource(9, 1, "T", "g.html") };
+  const texts = new Map<string, string>([[file.key, html]]);
+  const store = {
+    snapshot: async () => snap,
+    index: async () => ({ [file.key]: file }),
+    bytes: async () => strToU8(html),
+    readText: async (f: StoredFile) => texts.get(f.key) ?? null,
+    writeText: async (f: StoredFile, t: string) => void texts.set(f.key, t),
+  } as unknown as DataStore;
+  assert.equal(await textOf(store, file), "Hola");
+  assert.equal(texts.get(file.key), "Hola", "the cache now holds the text");
 });

@@ -10,7 +10,7 @@ export function extname(path: string): string {
   return dot > 0 ? base.slice(dot) : "";
 }
 
-export type FileKind = "pdf" | "pptx" | "docx" | "xlsx" | "odt" | "odp" | "ods" | "text" | "other";
+export type FileKind = "pdf" | "pptx" | "docx" | "xlsx" | "odt" | "odp" | "ods" | "html" | "text" | "other";
 
 const XLSX_MIME = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
 const ODF_MIME = "application/vnd.oasis.opendocument.";
@@ -39,6 +39,8 @@ export function kindOf(f: Pick<StoredFile, "path" | "contentType">): FileKind {
   if (ext === ".odt" || f.contentType.startsWith(`${ODF_MIME}text`)) return "odt";
   if (ext === ".odp" || f.contentType.startsWith(`${ODF_MIME}presentation`)) return "odp";
   if (ext === ".ods" || f.contentType.startsWith(`${ODF_MIME}spreadsheet`)) return "ods";
+  // Teachers' HTML files (guides, notes): only their text goes to the AI, not the markup.
+  if (ext === ".html" || ext === ".htm" || f.contentType.startsWith("text/html")) return "html";
   if (TEXT_EXT.has(ext)) return "text";
   if (f.contentType.startsWith("text/")) return "text";
   return "other";
