@@ -14,7 +14,7 @@ Zip: `npm run package:store` → `release/virtuia-store-<versión>.zip`. Despué
 **Descripción:**
 
 ```
-VirtuIA guarda en tu ordenador todo lo que ves en el Campus Virtual de la Universidad de Oviedo y deja que tu IA lo lea cuando le preguntas.
+Busca y abre tus apuntes del Campus Virtual de la Universidad de Oviedo y recibe notificaciones de nuevos anuncios sin conectar ninguna IA. Si quieres consultar fechas de exámenes y entregas o preguntar por tus materiales, puedes vincular una IA compatible.
 
 EL PANEL
 Pulsa el icono de VirtuIA y se abre un panel al lado de la página:
@@ -24,7 +24,8 @@ Pulsa el icono de VirtuIA y se abre un panel al lado de la página:
 • Te avisa cuando hay un anuncio nuevo en los foros.
 
 TU IA CONOCE TU CAMPUS
-Conecta ChatGPT, Claude o Gemini con un par de clics, con tu propia cuenta (también la gratuita). Después pregúntale como siempre:
+Conecta tu IA con un par de clics, con tu propia cuenta. ChatGPT y Claude funcionan con su plan gratuito. Gemini también funciona, pero hay que activar su modo de desarrollador, así que no es la opción recomendada. Las condiciones de cada IA dependen de su empresa y pueden cambiar.
+Después pregúntale como siempre:
 • «¿Qué tengo esta semana?»
 • «¿Cuándo es el examen de Derecho Civil y qué entra?»
 • «Hazme un resumen del tema 4 con preguntas tipo test.»
@@ -57,7 +58,7 @@ Contacto: iyangarcias@gmail.com
 **Finalidad única (Single purpose):**
 
 ```
-Acceder a tu Campus Virtual de la Universidad de Oviedo desde tu IA: VirtuIA guarda en el navegador del estudiante los materiales, avisos y fechas de sus asignaturas y deja que la IA que él mismo conecta (ChatGPT, Claude o Gemini) los consulte para responderle.
+Consultar tu Campus Virtual de la Universidad de Oviedo: buscar y abrir tus apuntes, recibir avisos de anuncios nuevos y, si quieres, dejar que la IA que conectes (ChatGPT, Claude o Gemini) consulte tus materiales y fechas para responderte.
 ```
 
 **Justificación de cada permiso:**
