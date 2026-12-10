@@ -1,6 +1,6 @@
 import type { Resource, Snapshot } from "../../shared/types.ts";
 import { collect } from "./collector.ts";
-import { decideResponse, type KnownFile, needsDownload, readLimited, tooBigBeforeFetch } from "./download.ts";
+import { decideResponse, FAILED_FILES_KEY, type KnownFile, needsDownload, readLimited, retryOnPageOpen, tooBigBeforeFetch } from "./download.ts";
 import { getSettings, send, type Message, type Reply } from "./messages.ts";
 import { MoodleClient, MoodleError, readPageConfig } from "./moodle.ts";
 import { SYNC_ERRORS, syncErrorText } from "./ui/status.ts";
@@ -29,7 +29,7 @@ chrome.runtime.onMessage.addListener((msg: Message, _sender, sendResponse: (r: R
 // Only act on Moodle pages where the user is logged in.
 if (readPageConfig()) {
   void chrome.runtime.sendMessage({ type: "page-ready" } satisfies Message);
-  // Files that couldn't be downloaded during the last sync (a failure, or the sync was cut short) go now.
+  // Files the last sync didn't reach (it was cut short) go now; files that failed wait for the next sync.
   setTimeout(() => void (running ? undefined : uploadPendingFiles(false).catch((e) => console.warn("[uniovi] files", e))), 3000);
 }
 
@@ -75,8 +75,10 @@ async function runSync() {
  * Downloads new/changed readable files into the extension's storage (via the background). Needs
  * the campus tab (same-origin fetch with the session cookie). Archives, binaries, media and files
  * over the size limit are not downloaded: they stay campus links in the snapshot (see download.ts).
+ * `duringSync`: a sync tries every pending file again and shows progress; opening a campus page
+ * leaves out the files that already failed (see retryOnPageOpen).
  */
-async function uploadPendingFiles(reportProgress: boolean): Promise<{ uploaded: number; failed: number }> {
+async function uploadPendingFiles(duringSync: boolean): Promise<{ uploaded: number; failed: number }> {
   const settings = await getSettings();
   if (!settings.downloadFiles) return { uploaded: 0, failed: 0 };
   const known = await send<Record<string, KnownFile>>({ type: "known-files" });
@@ -87,18 +89,23 @@ async function uploadPendingFiles(reportProgress: boolean): Promise<{ uploaded: 
   for (const r of snapshot.resources.filter((r) => tooBigBeforeFetch(r, known, maxBytes))) {
     await send({ type: "skip-file", resource: r, reason: "size" });
   }
-  const todo = snapshot.resources.filter((r) => needsDownload(r, known, maxBytes));
+  const stored = (await chrome.storage.local.get(FAILED_FILES_KEY)) as { [FAILED_FILES_KEY]?: Record<string, string> };
+  const failedBefore = duringSync ? {} : (stored[FAILED_FILES_KEY] ?? {});
+  const failedNow: Record<string, string> = { ...failedBefore };
+  const todo = snapshot.resources.filter((r) => needsDownload(r, known, maxBytes) && retryOnPageOpen(r, failedBefore));
   let uploaded = 0;
   let failed = 0;
   for (const [i, r] of todo.entries()) {
-    if (reportProgress) progress(`Guardando archivos ${i + 1} de ${todo.length}: ${r.filename ?? r.name}`);
+    if (duringSync) progress(`Guardando archivos ${i + 1} de ${todo.length}: ${r.filename ?? r.name}`);
     try {
       if (await uploadFile(r, maxBytes)) uploaded++;
     } catch (err) {
       failed++;
+      failedNow[r.key] = r.url;
       console.warn("[uniovi] file", r.url, err);
     }
   }
+  await chrome.storage.local.set({ [FAILED_FILES_KEY]: failedNow });
   return { uploaded, failed };
 }
 

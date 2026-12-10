@@ -56,6 +56,18 @@ export function needsDownload(r: Resource, known: Record<string, KnownFile>, max
   return k.url !== undefined && k.url !== r.url;
 }
 
+/** chrome.storage.local key: campus files whose download failed (key → URL tried), kept until the next sync. */
+export const FAILED_FILES_KEY = "failedFiles";
+
+/**
+ * Opening a campus page finishes the files a cut-short sync didn't reach, but leaves alone the ones
+ * that already failed (a file the teacher deleted, a page instead of a file): those wait for the next
+ * sync, so the campus isn't asked for them again on every page. A changed URL is a new chance.
+ */
+export function retryOnPageOpen(r: Resource, failed: Record<string, string>): boolean {
+  return failed[r.key] !== r.url;
+}
+
 /** The parts of a fetch Response the decision needs (a real Response fits). */
 export interface ResponseInfo {
   ok: boolean;
@@ -77,14 +89,24 @@ export type ResponseDecision =
 export function decideResponse(r: Resource, res: ResponseInfo, maxBytes: number): ResponseDecision {
   if (!res.ok) return { action: "fail", error: `HTTP ${res.status}` };
   const contentType = res.headers.get("content-type") ?? "application/octet-stream";
-  // A resource set to "embed"/"open" without redirect, or a login page, comes back as HTML.
-  if (contentType.toLowerCase().startsWith("text/html")) return { action: "fail", error: "Got an HTML page instead of a file" };
+  // A resource set to "embed"/"open" without redirect, or a login page, comes back as HTML. An HTML
+  // file the teacher uploaded (a guide, notes) also does, but from a file address (/pluginfile.php/).
+  if (contentType.toLowerCase().startsWith("text/html") && !isFileAddress(res.url)) return { action: "fail", error: "Got an HTML page instead of a file" };
   const filename = r.filename ?? filenameFrom(res) ?? r.name;
   // `/mod/resource/view.php` links only reveal the file name and type after the redirect.
   if (isReadableFile({ filename, mimetype: contentType.split(";")[0] }) !== true) return { action: "skip", filename, reason: "type" };
   const length = Number(res.headers.get("content-length"));
   if (Number.isFinite(length) && length > maxBytes) return { action: "skip", filename, reason: "size" };
   return { action: "store", filename, contentType };
+}
+
+/** A campus file download address (where view.php?redirect=1 and folder links end up), not a page. */
+function isFileAddress(url: string): boolean {
+  try {
+    return new URL(url).pathname.startsWith("/pluginfile.php/");
+  } catch {
+    return false;
+  }
 }
 
 /** File name from Content-Disposition, else the last segment of the final URL. */

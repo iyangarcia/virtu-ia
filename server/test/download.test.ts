@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { Resource } from "../../shared/types.ts";
 import { DEV_BRIDGE_KEY, devBridgeOn, sendToBridge } from "../../extension/src/bridge.ts";
-import { decideResponse, filenameFrom, type KnownFile, knownFiles, needsDownload, readLimited, tooBigBeforeFetch } from "../../extension/src/download.ts";
+import { decideResponse, filenameFrom, type KnownFile, knownFiles, needsDownload, readLimited, retryOnPageOpen, tooBigBeforeFetch } from "../../extension/src/download.ts";
 
 const MB = 1024 * 1024;
 const MAX = 40 * MB;
@@ -108,6 +108,24 @@ test("decideResponse: an HTML page or an error status is a failure (retried late
     error: "Got an HTML page instead of a file",
   });
   assert.deepEqual(decideResponse(viewResource, response({}, viewResource.url, 404), MAX), { action: "fail", error: "HTTP 404" });
+  // The login page after an expired session: HTML, and not a file address.
+  assert.equal(decideResponse(viewResource, response({ "content-type": "text/html" }, `${CAMPUS}/login/index.php`), MAX).action, "fail");
+});
+
+test("decideResponse: an HTML file the teacher uploaded (a file address) is stored as a file (SPEC 7.2)", () => {
+  const guide = `${CAMPUS}/pluginfile.php/244646/mod_resource/content/58/Guia-24-25.html`;
+  assert.deepEqual(decideResponse(viewResource, response({ "content-type": "text/html; charset=utf-8" }, guide), MAX), {
+    action: "store",
+    filename: "Guia-24-25.html",
+    contentType: "text/html; charset=utf-8",
+  });
+});
+
+test("retryOnPageOpen: a file that failed waits for the next sync, unless its URL changed (SPEC 7.2)", () => {
+  const r = folderFile(1);
+  assert.equal(retryOnPageOpen(r, {}), true, "never tried: the sync was cut short");
+  assert.equal(retryOnPageOpen(r, { [r.key]: r.url }), false, "failed with this URL: not again on every page");
+  assert.equal(retryOnPageOpen(r, { [r.key]: folderFile(0).url }), true, "the folder changed: a new chance");
 });
 
 function stream(chunks: number[], onCancel?: () => void): ReadableStream<Uint8Array> {
