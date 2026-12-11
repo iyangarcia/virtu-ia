@@ -5,14 +5,15 @@ import { findDates } from "../dates.ts";
 import { RELAY_URL } from "../relay.ts";
 import { DOWNLOAD_PAGE } from "../release.ts";
 import { fmt, fold, isUploadsFilter, matchCourses, nowUnix, requireSnapshot as loadRequired, UserError, when } from "./common.ts";
-import { textOf } from "./extract.ts";
+import { type AttachContent, fileContent, HAS_PICTURES, MAX_VIEW_PAGES, pageContent } from "./attach.ts";
+import { kindOf, textOf } from "./extract.ts";
 import { hitFile, searchAll, searchMaterials } from "./search.ts";
 import type { DataStore, StoredFile } from "./store.ts";
 
 // The MCP server shared by the Node stdio server (files on disk) and the extension (IndexedDB):
 // every tool, prompt and the instructions. Storage comes from a DataStore.
 
-type ToolResult = { content: Array<{ type: "text"; text: string }>; isError?: boolean };
+type ToolResult = { content: AttachContent[]; isError?: boolean };
 // Compact JSON: every character of tool output counts against the AI's limits (free tiers run out fast).
 const ok = (data: unknown): ToolResult => ({
   content: [{ type: "text", text: typeof data === "string" ? data : JSON.stringify(data) }],
@@ -287,6 +288,32 @@ export function createMcpServer(store: DataStore, { remote = false, version = "0
   );
 
   server.registerTool(
+    "view_pages",
+    {
+      title: "See pages as pictures",
+      annotations: READ_ONLY,
+      description: `For studying what the text leaves out: diagrams, circuits, graphs, formulas, tables drawn as images, scanned pages. Shows chosen pages of a downloaded PDF drawn whole as pictures, the pictures on chosen PowerPoint slides, the pictures of a Word/LibreOffice document by number, or an image file. At most ${MAX_VIEW_PAGES} pages per call. Costs much more of the student's AI limit than read_material: use it only for the pages you need, never to list or find materials.`,
+      inputSchema: {
+        key: z.string().describe("Material key from list_materials or search_materials."),
+        pages: z.string().describe(`Pages (PDF), slides (PowerPoint) or picture numbers (Word): "12", "10-13" or "2,5"; at most ${MAX_VIEW_PAGES}.`),
+      },
+    },
+    wrap(async ({ key, pages }: { key: string; pages: string }) => ({ content: await pageContent(store, await storedFile(store, key), pages) })),
+  );
+
+  server.registerTool(
+    "get_file",
+    {
+      title: "Get the whole file",
+      annotations: READ_ONLY,
+      description:
+        "For studying a whole document with its diagrams and pictures: sends the downloaded file itself (PDF, PowerPoint, Word, image...), when it is small enough for one answer; if not, it says how big it is, so tell the student. Costs much more of the student's AI limit than read_material, and some AI apps can't open files sent this way: prefer view_pages for the exact pages. Never use it to list or find materials.",
+      inputSchema: { key: z.string().describe("Material key from list_materials or search_materials.") },
+    },
+    wrap(async ({ key }: { key: string }) => ({ content: await fileContent(store, await storedFile(store, key)) })),
+  );
+
+  server.registerTool(
     "search_materials",
     {
       title: "Search inside course materials",
@@ -483,6 +510,16 @@ export function createMcpServer(store: DataStore, { remote = false, version = "0
 
 // ---------------------------------------------------------------- shared tool logic
 
+async function storedFile(store: DataStore, key: string): Promise<StoredFile> {
+  const f = (await store.index())[key];
+  if (!f) {
+    throw new UserError(
+      `Material ${key} is not downloaded (it may be a link, too large, or not synced yet). Check list_materials for its url.`,
+    );
+  }
+  return f;
+}
+
 async function materialText(
   store: DataStore,
   key: string,
@@ -490,13 +527,7 @@ async function materialText(
   maxChars: number,
   pathOf: (f: StoredFile) => string | undefined,
 ): Promise<string | object> {
-  const index = await store.index();
-  const f = index[key];
-  if (!f) {
-    throw new UserError(
-      `Material ${key} is not downloaded (it may be a link, too large, or not synced yet). Check list_materials for its url.`,
-    );
-  }
+  const f = await storedFile(store, key);
   const text = await textOf(store, f);
   const localPath = pathOf(f);
   if (text === null) {
@@ -513,7 +544,10 @@ async function materialText(
     localPath !== undefined ? `localPath: ${localPath}` : isUpload(f.resource) ? `${UPLOAD_SECTION}: uploaded by the student` : `url: ${f.resource.url}`;
   // The trailer is what the AI reads last: without it, a cut-off page looks like the whole document.
   const more = next !== undefined ? `\n\n[${text.length - next} more chars: call read_material with offset ${next} to continue.]` : "";
-  return `# ${f.resource.name} — ${f.resource.filename}\n${where}\nchars ${offset}-${offset + slice.length} of ${text.length}${next !== undefined ? ` (nextOffset: ${next})` : ""}\n\n${slice}${more}`;
+  const pictures = HAS_PICTURES.has(kindOf(f))
+    ? `\n\n[Pictures and diagrams are not in this text. To study them: view_pages (chosen pages as pictures) or get_file (the whole file).]`
+    : "";
+  return `# ${f.resource.name} — ${f.resource.filename}\n${where}\nchars ${offset}-${offset + slice.length} of ${text.length}${next !== undefined ? ` (nextOffset: ${next})` : ""}\n\n${slice}${more}${pictures}`;
 }
 
 function threadText(s: Snapshot, id: number): string {
@@ -586,6 +620,7 @@ const INSTRUCTIONS = `Read-only access to one University of Oviedo student's Uni
 Be economical: every tool result counts against the student's AI limits. Use the fewest calls that answer the question, pass a course filter when you know it, and don't call a tool again for data already in this conversation.
 - Questions about content: search_materials first (short snippets with file and page/slide); often the snippets answer it. Then read_material only for the file you need: it returns about 15,000 characters per call, so follow nextOffset only if the part you need isn't there yet.
 - Summaries, notes, flashcards or quizzes on a topic: snippets are not enough. Find the file (list_materials with the topic as query, or search_materials), then read_material it whole, following nextOffset.
+- Diagrams, circuits, formulas or scans: view_pages for just those pages; get_file (the whole file) costs far more.
 - "What do I have this week?": get_deadlines (daysAhead 7) for assignments and calendar events, plus get_exam_dates (includeDeadlines true) for dates announced in the forums. Add search_forums (sinceDays 7) only if the student asks for news.
 - Exams: get_exam_dates for the course; for format or topics, search_forums (query "examen") and get_forum_post only on the relevant post.
 - search/fetch (materials and posts together) are for clients that need them; fetch returns long text, so prefer search_materials and read_material.

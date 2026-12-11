@@ -213,6 +213,7 @@ test("MCP round trip: tools listed, version passed, local paths only in local mo
       "fetch",
       "get_deadlines",
       "get_exam_dates",
+      "get_file",
       "get_forum_post",
       "get_grades",
       "get_teachers",
@@ -223,6 +224,7 @@ test("MCP round trip: tools listed, version passed, local paths only in local mo
       "search_forums",
       "search_materials",
       "sync_status",
+      "view_pages",
     ]);
     assert.deepEqual((await remote.listPrompts()).prompts.map((p) => p.name).sort(), ["estudiar_tema", "preparar_examen", "semana"]);
     assert.doesNotMatch(text(await remote.callTool({ name: "list_materials", arguments: {} })), /localPath|\/data\//);
