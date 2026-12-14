@@ -5,6 +5,7 @@ import { isUpload, type Resource, type Snapshot, UPLOAD_SECTION } from "../../sh
 import { changeLink, connectorUrl, initAgent, startAgent } from "./agent/index.ts";
 import { AGENT_KEYS } from "./agent/state.ts";
 import { type BridgeDeps, DEV_BRIDGE_KEY, devBridgeOn, sendToBridge } from "./bridge.ts";
+import { campusTabOrder } from "./campus-tabs.ts";
 import { knownFiles } from "./download.ts";
 import { STORE_BUILD } from "./flavor.ts";
 import { DEFAULT_SETTINGS, getSettings, type Message, type Reply, type Settings, settingsFrom, type SyncState, TOO_BIG_KEY, type TooBigNotice } from "./messages.ts";
@@ -279,16 +280,35 @@ async function sendRunSync(tabId: number): Promise<Reply | undefined> {
 }
 
 async function triggerSync(tabId?: number): Promise<void> {
-  const tabs = tabId !== undefined ? [{ id: tabId }] : await chrome.tabs.query({ url: CAMPUS_TAB_PATTERNS });
-  const tab = tabs.find((t) => t.id !== undefined);
-  if (!tab?.id) throw new Error(SYNC_ERRORS.noCampus);
-  const reply = await sendRunSync(tab.id).catch((e: unknown) => {
-    console.warn("[uniovi] run-sync", e);
-    return undefined;
-  });
-  // The campus tab's own reasons (already updating, not logged in) are plain Spanish (content.ts).
-  if (!reply?.ok) throw new Error(reply && !reply.ok ? reply.error : SYNC_ERRORS.tab);
-  await setState({ running: true, text: "Empezando…", error: false, tabId: tab.id });
+  const tabs = tabId !== undefined ? [{ id: tabId }] : await campusTabs();
+  if (!tabs.length) throw new Error(SYNC_ERRORS.noCampus);
+  let error: string = SYNC_ERRORS.tab;
+  for (const tab of tabs) {
+    const reply = await sendRunSync(tab.id).catch((e: unknown) => {
+      console.warn("[uniovi] run-sync", e);
+      return undefined;
+    });
+    if (reply?.ok) {
+      await setState({ running: true, text: "Empezando…", error: false, tabId: tab.id });
+      return;
+    }
+    // The campus tab's own reasons are plain Spanish (content.ts). Already updating: stop. Not logged in there
+    // (the login page, an old tab): another campus tab may be.
+    if (reply && !reply.ok) {
+      if (reply.error === SYNC_ERRORS.running) throw new Error(reply.error);
+      error = reply.error;
+    }
+  }
+  throw new Error(error);
+}
+
+/** Campus pages (files opened from the campus left out), the one the student is looking at first. */
+async function campusTabs() {
+  const [tabs, [active]] = await Promise.all([
+    chrome.tabs.query({ url: CAMPUS_TAB_PATTERNS }),
+    chrome.tabs.query({ active: true, lastFocusedWindow: true }),
+  ]);
+  return campusTabOrder(tabs, active?.id);
 }
 
 /** Sent by one of the extension's own pages (not a content script in a campus tab). */
