@@ -89,6 +89,28 @@ export function linkedFiles(region: Element, base: Omit<Resource, "key" | "url" 
   return [...byKey.values()];
 }
 
+/** The annotator embeds the teacher's file in its script configuration, outside the page's links. */
+export function pdfAnnotatorFile(doc: Document, activity: Resource): Resource | undefined {
+  const origin = new URL(activity.url).origin;
+  for (const script of doc.querySelectorAll("script")) {
+    for (const match of (script.textContent ?? "").matchAll(/"fullurl"\s*:\s*("[^"]+")/g)) {
+      try {
+        const url = new URL(JSON.parse(match[1]!)); // JSON escapes the slashes in the address.
+        if (url.origin !== origin || url.username || url.password) continue;
+        const path = /^\/pluginfile\.php\/\d+(\/mod_pdfannotator\/content\/\d+\/)([^/]+)$/.exec(url.pathname);
+        if (!path) continue;
+        const filename = decodeURIComponent(path[2]!);
+        if (/[\\/]/.test(filename)) continue;
+        url.searchParams.delete("forcedownload");
+        const key = `${activity.cmid}:file:${path[1]}${filename}`;
+        return { ...activity, key, modname: "activity-file", url: url.toString(), filename: filename.normalize("NFC") };
+      } catch {
+        // Ignore malformed URLs or escapes and keep looking for a valid file.
+      }
+    }
+  }
+}
+
 /** Target of a link activity, from its "click here" page (forceview). */
 export function linkTarget(doc: Document): string | undefined {
   const a = doc.querySelector<HTMLAnchorElement>(".urlworkaround a[href], #region-main .urlembed a[href]");

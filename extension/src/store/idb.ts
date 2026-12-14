@@ -157,6 +157,13 @@ export class IdbStore implements DataStore {
     await finished(tx);
   }
 
+  /** Old viewer texts can include classmates' questions, even for activities no longer in the snapshot. */
+  async removePdfAnnotatorTexts(): Promise<void> {
+    for (const { key, resource } of await allFiles()) {
+      if (resource.modname === "pdfannotator" && key === `${resource.cmid}:link`) await this.deleteFile(key);
+    }
+  }
+
   /** Is this exactly what is already stored under `key`? */
   async sameBytes(key: string, bytes: Uint8Array): Promise<boolean> {
     const existing = await get<StoredFile>("files", key);

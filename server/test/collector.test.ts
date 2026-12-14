@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test, type TestContext } from "node:test";
-import type { Snapshot } from "../../shared/types.ts";
+import type { Resource, Snapshot } from "../../shared/types.ts";
+import { needsDownload } from "../../extension/src/download.ts";
 
 // Non-literal imports keep the extension's DOM types out of the server tsconfig.
 const src = "../../extension/src";
@@ -106,6 +107,64 @@ test("malformed course state falls back to HTML without exposing the response in
   assert.deepEqual(warnings, ["sections DCI (WS): Respuesta no válida"]);
   assert.equal(sections.get("31:link"), "PLANIFICACIÓN");
   assert.equal(sections.get("section21:/guia.pdf"), "Otra sección");
+});
+
+test("PDF annotators found on the course page yield only the teacher's PDF, never viewer text", async (t) => {
+  const client = new MoodleClient({ wwwroot: "https://campus.test", sesskey: "x" });
+  const name = "GUÍA DOCENTE 2026-2027";
+  const scripts: Record<string, string> = {
+    31: String.raw`viewer.init({"annotatorid":"42","fullurl":"https:\/\/campus.test\/pluginfile.php\/555\/mod_pdfannotator\/content\/1\/Gui%CC%81a%20docente.pdf?forcedownload=1"});`,
+    32: "var viewer = {};",
+    33: '{"fullurl":"https://campus.test.example/pluginfile.php/555/mod_pdfannotator/content/1/other.pdf"}',
+    34: '{"fullurl":"https://campus.test/pluginfile.php/555/mod_pdfannotator/comments/1/other.pdf"}',
+    35: '{"fullurl":"https://campus.test/pluginfile.php/555/mod_pdfannotator/content/1/bad%.pdf"}',
+  };
+  const links = Object.keys(scripts).map((id) => ({
+    href: client.absolute(`/mod/pdfannotator/view.php?id=${id}`),
+    childNodes: [{ textContent: name }],
+    closest: () => ({ getAttribute: () => null, querySelector: () => ({ textContent: "General" }) }),
+    querySelector: () => null,
+  }));
+  const globals = globalThis as Record<string, unknown>;
+  globals.Element = class {};
+  globals.DOMParser = class {
+    parseFromString(text: string) {
+      return { body: { textContent: text }, querySelectorAll: () => [] };
+    }
+  };
+  t.after(() => { delete globals.Element; delete globals.DOMParser; });
+  const visited: string[] = [];
+  client.call = async (method: string) => ws[method];
+  client.page = async (path: string) => {
+    const url = new URL(path, client.wwwroot);
+    const viewer = url.pathname === "/mod/pdfannotator/view.php";
+    const id = url.searchParams.get("id")!;
+    if (viewer) visited.push(id);
+    const body = {
+      textContent: viewer ? "Preguntas de la página: comentario privado" : "",
+      querySelectorAll: (selector: string) => url.pathname === "/course/view.php" && selector.includes("/mod/") ? links : [],
+      cloneNode() { return this; },
+    };
+    return {
+      body, querySelector: () => null,
+      querySelectorAll: (selector: string) => viewer && selector === "script" ? [{ textContent: scripts[id] }] : [],
+    };
+  };
+  const texts: string[] = [];
+  const snapshot: Snapshot = await collect(client, {
+    courseScope: "inprogress", replyWindowDays: 7, onProgress: () => undefined,
+    onText: (r: Resource) => texts.push(r.key),
+  });
+  assert.deepEqual(visited, Object.keys(scripts));
+  assert.deepEqual(snapshot.warnings, []);
+  assert.deepEqual(texts, []);
+  assert.deepEqual(snapshot.resources, [{
+    key: "31:file:/mod_pdfannotator/content/1/Gui\u0301a docente.pdf",
+    cmid: 31, courseId: 7, section: "General", name, modname: "activity-file",
+    url: "https://campus.test/pluginfile.php/555/mod_pdfannotator/content/1/Gui%CC%81a%20docente.pdf",
+    filename: "Guía docente.pdf",
+  }]);
+  assert.equal(needsDownload(snapshot.resources[0]!, {}, 40 * 1024 * 1024), true);
 });
 
 for (const status of [404, 500]) {

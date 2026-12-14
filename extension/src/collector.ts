@@ -1,5 +1,5 @@
 import type { Assignment, CalendarEvent, Course, GradeItem, Resource, Snapshot, Teacher } from "../../shared/types.ts";
-import { activityTextPath, elementText, linkedFiles, linkTarget, mainRegion, textFilename, wantsText } from "./activity.ts";
+import { activityTextPath, elementText, linkedFiles, linkTarget, mainRegion, pdfAnnotatorFile, textFilename, wantsText } from "./activity.ts";
 import { htmlToText, MoodleClient, MoodleError } from "./moodle.ts";
 import { hideClassmateNames, type ParsedTeacher, type RawPost, userIdOf } from "./forum-authors.ts";
 import { parseGradeReport, parseMyGroups, parseTeachers } from "./people.ts";
@@ -276,10 +276,17 @@ async function readActivities(client: MoodleClient, course: Course, activities: 
   const out: Resource[] = [];
   const host = new URL(client.wwwroot).host;
   for (const a of activities) {
-    const r: Resource & { filename: string } = { ...a, filename: textFilename(a.name) };
-    out.push(r);
     try {
-      const doc = await client.page(activityTextPath(a.modname, a.cmid));
+      const path = activityTextPath(a.modname, a.cmid);
+      if (a.modname === "pdfannotator") {
+        // Only the PDF is a material. The viewer can contain classmates' questions.
+        const file = pdfAnnotatorFile(await client.page(path), a);
+        if (file) out.push(file);
+        continue;
+      }
+      const r: Resource & { filename: string } = { ...a, filename: textFilename(a.name) };
+      out.push(r);
+      const doc = await client.page(path);
       if (a.modname === "url") r.url = linkTarget(doc) ?? r.url;
       const region = mainRegion(doc);
       out.push(...linkedFiles(region, { cmid: a.cmid, courseId: course.id, section: a.section, name: a.name }));

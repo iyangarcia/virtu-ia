@@ -420,6 +420,7 @@ chrome.runtime.onInstalled.addListener(({ reason }) => {
   if (reason === "update") {
     void chrome.storage.local.remove(AGENT_KEYS.enabled);
     void idbStore.repairFilenames().catch((e) => console.warn("[uniovi] filenames", e));
+    void idbStore.removePdfAnnotatorTexts().catch((e) => console.warn("[uniovi] pdfannotator", e));
   }
   if (reason === "install") void chrome.tabs.create({ url: chrome.runtime.getURL("welcome.html") });
 });
