@@ -56,21 +56,25 @@ export async function collect(client: MoodleClient, opts: CollectOptions): Promi
   const courses = await getCourses(client, opts.courseScope, warn);
 
   const resources: Resource[] = [];
-  const forums: ForumRef[] = [];
+  const forumsByCourse: ForumRef[][] = [];
   let done = 0;
   await mapLimit(courses, 3, async (course) => {
     const r = await getCourseContents(client, course, warn, opts.onText ?? (() => undefined));
     resources.push(...r.resources);
-    forums.push(...r.forums);
+    if (r.forums.length) forumsByCourse.push(r.forums);
     opts.onProgress(`Asignaturas ${++done} de ${courses.length}`);
   });
 
   opts.onProgress("Leyendo foros…");
   const posts: RawPost[] = [];
+  const forumCount = forumsByCourse.reduce((n, forums) => n + forums.length, 0);
   done = 0;
-  await mapLimit(forums, 3, async (forum) => {
-    posts.push(...(await getForumPosts(client, forum, warn)));
-    opts.onProgress(`Foros ${++done} de ${forums.length}: ${forum.name}`);
+  // Moodle remembers the group per course. A second forum must not see a temporary selection.
+  await mapLimit(forumsByCourse, 3, async (forums) => {
+    for (const forum of forums) {
+      posts.push(...(await getForumPosts(client, forum, warn)));
+      opts.onProgress(`Foros ${++done} de ${forumCount}: ${forum.name}`);
+    }
   });
 
   opts.onProgress("Leyendo tareas y calendario…");
@@ -365,22 +369,74 @@ async function scrapeFolder(
 
 // ---------------------------------------------------------------- forums
 
+/** Read one group's pages in order. The map keeps first-seen order when last-post times are missing. */
+async function readDiscussionPages(client: MoodleClient, path: string, doc: Document, ids: Map<number, number>) {
+  const view = new URL(client.absolute(path));
+  let page = 0;
+  while (true) {
+    for (const a of doc.querySelectorAll<HTMLAnchorElement>('a[href*="discuss.php?d="]')) {
+      const d = Number(new URL(a.href).searchParams.get("d"));
+      if (!d) continue;
+      // Moodle also shows the creation time. The modified time may have only a Unix timestamp until JS runs.
+      const time = a.closest("tr")?.querySelector('time[id^="time-modified-"], .lastpost time, a[href*="discuss.php?d="] time');
+      const modified = Number(time?.getAttribute("data-timestamp")) * 1000 || Date.parse(time?.getAttribute("datetime") ?? "");
+      ids.set(d, Math.max(ids.get(d) ?? 0, modified || 0));
+    }
+
+    // Pagers can repeat, link backwards and use a course module id instead of f. Keep our forum and group.
+    let next: { key: string; number: number } | undefined;
+    for (const a of doc.querySelectorAll<HTMLAnchorElement>(".pagination a[href], nav a[href]")) {
+      const link = new URL(a.href);
+      if (link.origin !== view.origin || link.pathname !== view.pathname) continue;
+      const params = link.searchParams;
+      if (params.has("f") && params.get("f") !== view.searchParams.get("f")) continue;
+      if (params.has("group") && params.get("group") !== view.searchParams.get("group")) continue;
+      const key = params.has("p") ? "p" : "page";
+      const number = Number(params.get(key));
+      if (Number.isSafeInteger(number) && number > page && (!next || number < next.number)) next = { key, number };
+    }
+    if (!next) return;
+    page = next.number;
+    doc = await client.page(`${path}&${next.key}=${page}`);
+  }
+}
+
 async function getForumPosts(client: MoodleClient, forum: ForumRef, warn: Warn): Promise<RawPost[]> {
   const posts: RawPost[] = [];
+  const ids = new Map<number, number>();
   // Discussion list from the forum page (Uniovi has mod_forum_get_forum_discussions turned off,
   // so it is never called), then every post of each discussion.
   try {
-    const doc = await client.page(`/mod/forum/view.php?f=${forum.instance}`);
-    const ids = new Set<number>();
-    doc.querySelectorAll<HTMLAnchorElement>('a[href*="discuss.php?d="]').forEach((a) => {
-      const d = Number(new URL(a.href).searchParams.get("d"));
-      if (d) ids.add(d);
-    });
-    for (const d of [...ids].slice(0, 50)) {
-      posts.push(...(await getDiscussionPosts(client, forum, d, warn)));
+    const path = `/mod/forum/view.php?f=${forum.instance}`;
+    const doc = await client.page(path);
+    const select = doc.querySelector<HTMLSelectElement>('select[name="group"]');
+    if (select?.options.length) {
+      const original = select.value;
+      const groupPath = (value: string) => `${path}&group=${encodeURIComponent(value)}`;
+      let needsRestore = false;
+      try {
+        const values = [...new Set([...select.options].map((o) => o.value))];
+        // Visible groups: «Todos los participantes» (value 0) already lists every discussion, in one request.
+        for (const group of values.includes("0") ? ["0"] : values) {
+          const url = groupPath(group);
+          needsRestore = true; // Even a failed request may have switched the session's group.
+          const first = await client.page(url);
+          needsRestore = group !== original;
+          await readDiscussionPages(client, url, first, ids);
+        }
+      } finally {
+        if (needsRestore) await client.page(groupPath(original));
+      }
+    } else {
+      await readDiscussionPages(client, path, doc, ids);
     }
   } catch (err) {
     warn(`forum ${forum.name} (HTML)`, err);
+  }
+  const discussions = [...ids];
+  if (discussions.every(([, time]) => time)) discussions.sort((a, b) => b[1] - a[1]);
+  for (const [d] of discussions.slice(0, 50)) {
+    posts.push(...(await getDiscussionPosts(client, forum, d, warn)));
   }
   return posts;
 }
