@@ -453,6 +453,8 @@ async function getGrades(client: MoodleClient, course: Course, warn: Warn): Prom
   try {
     return parseGradeReport(await client.page(`/grade/report/user/index.php?id=${course.id}`), course.id);
   } catch (err) {
+    // The campus returns 404 when the teacher has disabled grades.
+    if (err instanceof MoodleError && err.status === 404) return [];
     warn(`grades ${course.shortname}`, err);
     return [];
   }

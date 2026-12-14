@@ -5,9 +5,11 @@
 
 export class MoodleError extends Error {
   readonly errorcode: string | undefined;
-  constructor(message: string, errorcode?: string) {
+  readonly status?: number;
+  constructor(message: string, errorcode?: string, status?: number) {
     super(message);
     this.errorcode = errorcode;
+    this.status = status;
   }
 }
 
@@ -86,7 +88,7 @@ export class MoodleClient {
   async page(path: string): Promise<Document> {
     const url = this.absolute(path);
     const res = await fetch(url, { credentials: "same-origin" });
-    if (!res.ok) throw new MoodleError(`GET ${path}: HTTP ${res.status}`);
+    if (!res.ok) throw new MoodleError(`GET ${path}: HTTP ${res.status}`, undefined, res.status);
     const doc = new DOMParser().parseFromString(await res.text(), "text/html");
     const base = doc.createElement("base");
     base.href = res.url || url;
