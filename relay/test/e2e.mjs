@@ -1,14 +1,17 @@
 // End-to-end check of the relay, run by hand (not part of npm test). In relay/:
-//   npx wrangler dev --port 8787 --inspector-port 9239 --var TEST_REQUEST_TIMEOUT_MS:3000
+//   npx wrangler dev --local --port 8787 --inspector-port 9239 --var TEST_REQUEST_TIMEOUT_MS:3000
 //   node test/e2e.mjs                       # RELAY=http://127.0.0.1:8787 by default
 // TEST_REQUEST_TIMEOUT_MS only lowers the 60 s timeout so the 504 check is quick; without it that check
 // waits the full minute. Prints PASS/FAIL per check and exits 1 on any failure.
 
 import { randomBytes } from "node:crypto";
+import { isDeepStrictEqual } from "node:util";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
+import { MAX_INFLIGHT } from "../../shared/relay.ts";
+import { RATE_LIMIT_PER_MINUTE } from "../src/logic.ts";
 import { mcpHandler, startNodeAgent } from "./node-agent.mjs";
 
 const RELAY = (process.env.RELAY ?? "http://127.0.0.1:8787").replace(/\/$/, "");
@@ -23,6 +26,15 @@ function check(name, ok, detail = "") {
   if (!ok) failures++;
   console.log(`${ok ? "PASS" : "FAIL"} ${name}${detail ? ` (${detail})` : ""}`);
 }
+
+async function isRpcError(response, status, code, message) {
+  if (response.status !== status || response.headers.get("content-type") !== "application/json") return false;
+  const body = await response.json().catch(() => null);
+  return isDeepStrictEqual(body, { jsonrpc: "2.0", id: null, error: { code, message } });
+}
+
+const isNotConnected = (response) => isRpcError(response, 503, -32001,
+  "No puedo conectar con VirtuIA en tu ordenador. Abre Chrome en tu ordenador, comprueba que la extensión está activa y vuelve a preguntar.");
 
 function createServer() {
   const s = new McpServer({ name: "e2e-dummy", version: "1.0.0" });
@@ -70,12 +82,7 @@ async function main() {
   // No agent yet → 503 with the Spanish JSON-RPC body.
   {
     const r = await post(mcpUrl, rpc("tools/list"));
-    const body = await r.text();
-    check(
-      "no agent ever connected → 503 Spanish JSON-RPC",
-      r.status === 503 && r.headers.get("content-type") === "application/json" && JSON.parse(body).error?.message.includes("no está conectado"),
-      `status ${r.status}`,
-    );
+    check("no agent ever connected → 503 Spanish JSON-RPC", await isNotConnected(r), `status ${r.status}`);
   }
 
   // A second agent that never pings, started now and checked at the end: its socket goes stale (like after sleep).
@@ -291,12 +298,42 @@ async function main() {
     ws.close();
   }
 
+  // Wait for the agent to receive all MAX_INFLIGHT requests before sending one more.
+  {
+    const room = b64url(16);
+    const url = `${RELAY}/mcp/${room}/${token}`;
+    const full = Promise.withResolvers();
+    const release = Promise.withResolvers();
+    let received = 0;
+    const busy = startNodeAgent({
+      wsBase: WS, id: room, secret,
+      handle: async () => {
+        if (++received === MAX_INFLIGHT) full.resolve();
+        await release.promise;
+        return new Response("ok");
+      },
+    });
+    await busy.ready;
+    const pending = Array.from({ length: MAX_INFLIGHT }, () => post(url, "{}"));
+    await Promise.race([full.promise, ...pending]); // An early rejection must fail the check, not hang it.
+    const r = await post(url, "{}");
+    release.resolve();
+    const replies = await Promise.all(pending);
+    check("too many requests in flight → 503 Spanish JSON-RPC",
+      replies.every((reply) => reply.status === 200) && await isRpcError(r, 503, -32004,
+        "VirtuIA está respondiendo otras preguntas. Espera unos segundos y vuelve a preguntar."),
+      `status ${r.status}`);
+    busy.close();
+  }
+
   // Timeout → 504 (hang tool).
   {
     const t0 = Date.now();
     const r = await post(mcpUrl, rpc("tools/call", { name: "hang", arguments: {} }));
     const s = ((Date.now() - t0) / 1000).toFixed(1);
-    check("agent never answers → 504", r.status === 504, `status ${r.status} after ${s} s`);
+    check("agent never answers → 504 Spanish JSON-RPC",
+      await isRpcError(r, 504, -32005, "Tu ordenador está tardando demasiado en responder. Vuelve a preguntar en un momento."),
+      `status ${r.status} after ${s} s`);
   }
 
   // Agent closes while a request is pending → 503 at once, not after the timeout.
@@ -307,32 +344,26 @@ async function main() {
     agent.close();
     const r = await pending;
     const ms = Date.now() - t0;
-    const body = await r.text();
-    check("agent closes mid-request → 503 Spanish body at once", r.status === 503 && body.includes("no está conectado") && ms < 2500, `status ${r.status} after ${ms} ms`);
+    check("agent closes mid-request → 503 Spanish body at once", await isNotConnected(r) && ms < 2500, `status ${r.status} after ${ms} ms`);
   }
 
   // Agent disconnected → 503.
   {
     await agent.closed;
     const r = await post(mcpUrl, rpc("tools/list"));
-    const body = await r.text();
-    let msg = "";
-    try {
-      msg = JSON.parse(body).error.message;
-    } catch {}
-    check(
-      "agent disconnected → 503 Spanish JSON-RPC",
-      r.status === 503 && r.headers.get("content-type") === "application/json" && msg.startsWith("VirtuIA no está conectado"),
-      `status ${r.status}`,
-    );
+    check("agent disconnected → 503 Spanish JSON-RPC", await isNotConnected(r), `status ${r.status}`);
   }
 
   // Rate limit (fresh id so it doesn't affect the rest).
   {
     const url = `${RELAY}/mcp/${b64url(16)}/${token}`;
     const statuses = [];
-    for (let i = 0; i < 121; i++) statuses.push((await post(url, "{}")).status);
-    check("121st request in a minute → 429", statuses.slice(0, 120).every((s) => s === 503) && statuses[120] === 429, `last ${statuses[120]}`);
+    for (let i = 0; i < RATE_LIMIT_PER_MINUTE; i++) statuses.push((await post(url, "{}")).status);
+    const r = await post(url, "{}");
+    check("over the per-minute limit → 429 Spanish JSON-RPC",
+      statuses.every((s) => s === 503) && await isRpcError(r, 429, -32003,
+        "Demasiadas preguntas seguidas. Espera un minuto y vuelve a preguntar."),
+      `status ${r.status}`);
   }
 
   // Hello timeout: a socket that never says hello gets `rejected` after ~10 s. (In wrangler dev the close
@@ -357,7 +388,7 @@ async function main() {
     const r = await post(`${RELAY}/mcp/${silentId}/${silentToken}`, "hi");
     const ms = Date.now() - t0;
     const closed = await Promise.race([silent.closed, new Promise((res) => setTimeout(() => res(null), 3000))]);
-    check("stale agent → 503 at once, socket closed", r.status === 503 && ms < 2500 && closed?.reason === "stale", `status ${r.status} after ${ms} ms, ${JSON.stringify(closed)}`);
+    check("stale agent → 503 at once, socket closed", await isNotConnected(r) && ms < 2500 && closed?.reason === "stale", `status ${r.status} after ${ms} ms, ${JSON.stringify(closed)}`);
   }
 }
 

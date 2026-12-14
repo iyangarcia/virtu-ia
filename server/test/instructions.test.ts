@@ -40,11 +40,12 @@ test("instructions: economical, citation rule, nextOffset, only real tool names"
     assert.match(text, /15,000 characters/);
     assert.match(text, /fewest calls/);
     assert.match(text, /never invent exam dates/);
+    assert.match(text, /tool connection errors.*Chrome must be open on their computer with the VirtuIA extension active/);
     assert.match(text, /read-only/i);
     // Economy must not turn study tasks into answers built from 240-char snippets.
     assert.match(text, /Summaries, notes, flashcards or quizzes on a topic: snippets are not enough/);
-    // 2500 until view_pages/get_file got their one line (their own descriptions carry the details).
-    assert.ok(text.length < 2650, `instructions are ${text.length} chars`);
+    // Allow one short line each for view_pages/get_file and for connection errors.
+    assert.ok(text.length < 2750, `instructions are ${text.length} chars`);
     const tools = new Set((await client.listTools()).tools.map((t) => t.name));
     const named = new Set(text.match(/\b[a-z]+_[a-z_]+\b/g));
     for (const n of named) assert.ok(tools.has(n), `instructions name ${n}, which is not a tool`);

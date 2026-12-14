@@ -81,7 +81,7 @@ On the real sites, logged in:
 
 ## 4. Chrome closed
 
-- [ ] Close every Chrome window (and check Task Manager: no `chrome.exe` left). Ask the AI something: it shows the Spanish "Uniovi Virtual no está conectado: abre Chrome…" message, not a generic error.
+- [ ] Close every Chrome window (and check Task Manager: no `chrome.exe` left). Ask the AI something: it shows the Spanish "No puedo conectar con VirtuIA en tu ordenador…" message, not a generic error.
 - [ ] Open Chrome (without opening the campus). Within about a minute the same question works.
 - [ ] With `aiConnection: false` set from the service worker console (no switch in «Ajustes» any more, SPEC 4.3): the AI gets the same message. Reloading the extension (an update) turns it back on.
 - [ ] Laptop suspended for an hour, then resumed: it reconnects by itself.
@@ -139,7 +139,7 @@ Also watch: Chrome's CPU while idle with the AI connection on (Task Manager → 
 ## 9. Privacy and safety
 
 - [ ] Nothing in the chats shows the campus password or session cookie.
-- [ ] Cambiar enlace (side panel → Ajustes): the old link now gives the "Uniovi Virtual no está conectado" message in the AI (it points at an id nobody answers any more), even with Chrome open; the new one works after pasting it.
+- [ ] Cambiar enlace (side panel → Ajustes): the old link now gives "Este enlace ya no funciona: se cambió desde VirtuIA. Conecta el nuevo." in the AI, even with Chrome open; the new one works after pasting it.
 - [ ] The extension never posts or submits anything on the campus.
 - [ ] Cloudflare dashboard → the Worker: logs/observability are off; the Durable Object stores only the secret hash.
 

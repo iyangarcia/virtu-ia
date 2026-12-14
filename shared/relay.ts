@@ -25,17 +25,19 @@
 //
 // Forwarding: for each HTTP request on /mcp/<id>/<token>[/...] the Durable Object sends a
 // RelayRequest and waits up to REQUEST_TIMEOUT_MS for the RelayResponse with the same rid.
-//  - No agent connected → 503 with NOT_CONNECTED_BODY (a JSON-RPC error the AI shows the student).
+//  - No agent connected → 503 with NOT_CONNECTED_BODY.
 //    So is a stale socket (no PING for 2 × AGENT_PING_MS + 5 s, e.g. after sleep): the relay closes it
 //    ("stale") and answers 503 at once instead of waiting the full timeout.
-//  - Timeout → 504. Request body over MAX_BODY_BYTES → 413. More than MAX_INFLIGHT pending → 503.
+//  - Over RATE_LIMIT_PER_MINUTE per link (relay/src/logic.ts) → 429 with RATE_LIMIT_BODY.
+//  - MAX_INFLIGHT already pending → 503 with TOO_MANY_INFLIGHT_BODY. Timeout → 504 with TIMEOUT_BODY.
+//  - These errors and retired links (410 with RETIRED_BODY) use application/json with a Spanish
+//    JSON-RPC error the AI can repeat to the student. Other relay errors are text/plain, including
+//    requests over MAX_BODY_BYTES (413).
 //  - The relay does NOT check the token: it forwards `path` (everything after /mcp/<id>) and the
 //    agent answers 404 for a wrong token. That keeps the relay free of per-student secrets besides
 //    the hash.
 //  - Only REQUEST_HEADERS are forwarded to the agent, and only RESPONSE_HEADERS back to the client.
 //  - Any other path on the relay → 404. CORS is not needed (AI clients call server-side).
-//  - The not-connected 503 and retired 410 have JSON bodies. Other errors are text/plain.
-//    The relay also rate-limits each student (relay/src/logic.ts RATE_LIMIT_PER_MINUTE → 429).
 //  - The agent answers only POST (stateless MCP, JSON responses); GET/DELETE → 405 with `allow: POST`,
 //    so the SDK client does not hold a GET SSE stream open until the relay timeout.
 //  - Hello timeouts are reported as RelayRejected { reason: "bad-hello" }.
@@ -119,7 +121,7 @@ export const NOT_CONNECTED_BODY = JSON.stringify({
   error: {
     code: -32001,
     message:
-      "VirtuIA no está conectado: abre Chrome en el ordenador del estudiante (con la extensión VirtuIA activada) y vuelve a intentarlo.",
+      "No puedo conectar con VirtuIA en tu ordenador. Abre Chrome en tu ordenador, comprueba que la extensión está activa y vuelve a preguntar.",
   },
 });
 
@@ -129,6 +131,33 @@ export const RETIRED_BODY = JSON.stringify({
   error: {
     code: -32002,
     message: "Este enlace ya no funciona: se cambió desde VirtuIA. Conecta el nuevo.",
+  },
+});
+
+export const RATE_LIMIT_BODY = JSON.stringify({
+  jsonrpc: "2.0",
+  id: null,
+  error: {
+    code: -32003,
+    message: "Demasiadas preguntas seguidas. Espera un minuto y vuelve a preguntar.",
+  },
+});
+
+export const TOO_MANY_INFLIGHT_BODY = JSON.stringify({
+  jsonrpc: "2.0",
+  id: null,
+  error: {
+    code: -32004,
+    message: "VirtuIA está respondiendo otras preguntas. Espera unos segundos y vuelve a preguntar.",
+  },
+});
+
+export const TIMEOUT_BODY = JSON.stringify({
+  jsonrpc: "2.0",
+  id: null,
+  error: {
+    code: -32005,
+    message: "Tu ordenador está tardando demasiado en responder. Vuelve a preguntar en un momento.",
   },
 });
 

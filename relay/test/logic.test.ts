@@ -1,6 +1,15 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { AGENT_PING_MS, MAX_BODY_BYTES, MAX_RESPONSE_BYTES, REQUEST_TIMEOUT_MS } from "../../shared/relay.ts";
+import {
+  AGENT_PING_MS,
+  MAX_BODY_BYTES,
+  MAX_RESPONSE_BYTES,
+  NOT_CONNECTED_BODY,
+  RATE_LIMIT_BODY,
+  REQUEST_TIMEOUT_MS,
+  TIMEOUT_BODY,
+  TOO_MANY_INFLIGHT_BODY,
+} from "../../shared/relay.ts";
 import {
   RATE_LIMIT_PER_MINUTE,
   STALE_AFTER_MS,
@@ -165,6 +174,17 @@ test("sha256Hex and timingSafeEqual", async () => {
   assert.equal(timingSafeEqual(a, await sha256Hex("b".repeat(43))), false);
   assert.equal(timingSafeEqual("abc", "abcd"), false);
   assert.equal(timingSafeEqual("", ""), true);
+});
+
+test("relay errors give the AI exact Spanish guidance in a JSON-RPC error", () => {
+  for (const [body, code, message] of [
+    [NOT_CONNECTED_BODY, -32001, "No puedo conectar con VirtuIA en tu ordenador. Abre Chrome en tu ordenador, comprueba que la extensión está activa y vuelve a preguntar."],
+    [RATE_LIMIT_BODY, -32003, "Demasiadas preguntas seguidas. Espera un minuto y vuelve a preguntar."],
+    [TOO_MANY_INFLIGHT_BODY, -32004, "VirtuIA está respondiendo otras preguntas. Espera unos segundos y vuelve a preguntar."],
+    [TIMEOUT_BODY, -32005, "Tu ordenador está tardando demasiado en responder. Vuelve a preguntar en un momento."],
+  ] as const) {
+    assert.deepEqual(JSON.parse(body), { jsonrpc: "2.0", id: null, error: { code, message } });
+  }
 });
 
 test("rateAllow: fixed window per minute", () => {

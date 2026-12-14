@@ -25,7 +25,7 @@ import {
 } from "../../extension/src/agent/protocol.ts";
 import { aiConnectionEnabled, relayBases, type AgentStateName } from "../../extension/src/agent/state.ts";
 import type { DataStore, StoredFile } from "../../shared/mcp/store.ts";
-import { connectorUrl, ID_RE, MAX_INFLIGHT, SECRET_RE, TOKEN_RE, type RelayRequest } from "../../shared/relay.ts";
+import { connectorUrl, ID_RE, MAX_INFLIGHT, SECRET_RE, TOKEN_RE, TOO_MANY_INFLIGHT_BODY, type RelayRequest } from "../../shared/relay.ts";
 import type { Snapshot } from "../../shared/types.ts";
 import { startFakeRelay, type FakeRelay } from "./helpers/fake-relay.ts";
 
@@ -312,6 +312,7 @@ test("requests beyond MAX_INFLIGHT get 503 from the agent (injected fake socket)
   const busy = JSON.parse(sent[1]!);
   assert.equal(busy.rid, `r${MAX_INFLIGHT}`);
   assert.equal(busy.status, 503);
+  assert.equal(new TextDecoder().decode(fromBase64(busy.body)), TOO_MANY_INFLIGHT_BODY);
   release();
   await waitFor(() => sent.length === 2 + MAX_INFLIGHT);
   assert.ok(sent.slice(2).every((m) => JSON.parse(m).status === 200));

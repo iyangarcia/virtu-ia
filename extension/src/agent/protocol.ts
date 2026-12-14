@@ -5,6 +5,7 @@ import {
   RESPONSE_HEADERS,
   SECRET_RE,
   TOKEN_RE,
+  TOO_MANY_INFLIGHT_BODY,
   type RelayMessage,
   type RelayRequest,
   type RelayResponse,
@@ -199,5 +200,11 @@ export async function answer(msg: RelayRequest, token: string, handler: RequestH
   }
 }
 
-/** 503 used when MAX_INFLIGHT requests are already running. */
-export const busyResponse = (rid: string): RelayResponse => jsonError(rid, 503, "Too many requests in flight; try again.");
+/** 503 used when MAX_INFLIGHT requests are already running: the same Spanish sentence the relay gives (SPEC 4.4). */
+export const busyResponse = (rid: string): RelayResponse => ({
+  type: "response",
+  rid,
+  status: 503,
+  headers: { "content-type": "application/json" },
+  body: toBase64(new TextEncoder().encode(TOO_MANY_INFLIGHT_BODY)),
+});

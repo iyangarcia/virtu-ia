@@ -628,6 +628,7 @@ Be economical: every tool result counts against the student's AI limits. Use the
 - Syllabus, evaluation rules: the course's "course page" material (list_materials query "Página de la asignatura").
 - Files the student uploaded (not from the campus): course "Mis archivos", type "subido por ti"; the official exam calendar may be there.
 - If results look empty or stale, call sync_status; data is as fresh as the student's last sync.
+- On tool connection errors, tell the student Chrome must be open on their computer with the VirtuIA extension active.
 
 Rules: read-only. Work only from the student's real material and announcements; never invent exam dates, rooms, content or rules. Cite material as (file name, page/slide/sheet) using the "--- page N ---" (slide, sheet) markers. Forum-detected dates are heuristic: quote the snippet and link. Reply in the student's language (usually Spanish).`;
 

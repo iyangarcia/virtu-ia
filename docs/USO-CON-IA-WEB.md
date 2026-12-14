@@ -214,7 +214,7 @@ La extensión se actualiza sola cada 6 horas con el campus abierto, y guarda tod
 
 Tu IA **solo** puede leer tus apuntes mientras Chrome está abierto en tu ordenador. No hace falta tener el campus abierto, solo Chrome.
 
-Si Chrome está cerrado (o el ordenador apagado o suspendido), la IA te dirá algo como: «VirtuIA no está conectado: abre Chrome…». Abre Chrome, espera unos segundos y vuelve a preguntar.
+Si Chrome está cerrado (o el ordenador apagado o suspendido), la IA te dirá algo como: «No puedo conectar con VirtuIA en tu ordenador…». Abre Chrome, espera unos segundos y vuelve a preguntar.
 
 Puedes preguntar desde el móvil (en la app de tu IA) siempre que Chrome siga abierto en tu ordenador.
 
@@ -246,7 +246,7 @@ Tus apuntes y tu enlace **se mantienen**: no tienes que volver a conectar la IA.
 
 - **Chrome dice «Falta el archivo de manifiesto» al cargar la carpeta.** Has elegido una carpeta de más o de menos. Elige la carpeta `uniovi-virtual` que tiene dentro `manifest.json`. A veces está dentro de otra carpeta con el mismo nombre: entra en la de fuera y elige la de dentro.
 - **No veo «Cargar descomprimida».** Activa **Modo Desarrollador**, arriba a la derecha de `chrome://extensions`.
-- **La IA dice que VirtuIA no está conectado.** Abre Chrome. Si ya está abierto, mira que tengas internet.
+- **La IA dice que no puede conectar con VirtuIA.** Abre Chrome. Si ya está abierto, mira que tengas internet.
 - **La IA no encuentra mis apuntes o los datos son viejos.** Entra en el campus y espera a que termine de sincronizar. Puedes pedirle a la IA que mire `sync_status`: te dirá cuándo fue la última sincronización y si hubo avisos.
 - **La IA da un error o no responde.** Comprueba que pegaste el enlace completo. Si no funciona, bórralo de tu IA, pulsa **Copiar enlace** otra vez y vuelve a añadirlo.
 - **Chrome me avisa de que tengo extensiones en modo desarrollador.** Es normal. Déjala activada.

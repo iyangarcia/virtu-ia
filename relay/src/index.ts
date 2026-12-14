@@ -10,8 +10,11 @@ import {
   NOT_CONNECTED_BODY,
   PING,
   PONG,
+  RATE_LIMIT_BODY,
   RELAY_PROTOCOL,
   RETIRED_BODY,
+  TIMEOUT_BODY,
+  TOO_MANY_INFLIGHT_BODY,
   type RelayRejected,
   type RelayRequest,
   type RelayResponse,
@@ -50,6 +53,9 @@ const HOME_PAGE =
 
 const text = (status: number, body: string) =>
   new Response(body, { status, headers: { "content-type": "text/plain; charset=utf-8" } });
+
+const json = (status: number, body: string) =>
+  new Response(body, { status, headers: { "content-type": "application/json" } });
 
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
@@ -262,9 +268,9 @@ export class AgentRoom extends DurableObject<Env> {
 
   private async forward(request: Request, path: string): Promise<Response> {
     if (this.retired) return retiredLink();
-    if (!rateAllow(this.rate, Date.now())) return text(429, "Too many requests");
+    if (!rateAllow(this.rate, Date.now())) return json(429, RATE_LIMIT_BODY);
     if (!this.answering()) return notConnected();
-    if (this.pending.size >= MAX_INFLIGHT) return text(503, "Too many requests in flight");
+    if (this.pending.size >= MAX_INFLIGHT) return json(503, TOO_MANY_INFLIGHT_BODY);
     if (contentLengthTooLarge(request.headers.get("content-length"))) return text(413, "Request body too large");
     const body = await readCapped(request.body);
     if (this.retired) return retiredLink();
@@ -285,7 +291,7 @@ export class AgentRoom extends DurableObject<Env> {
     return new Promise<Response>((resolve) => {
       const timer = setTimeout(() => {
         this.pending.delete(rid);
-        resolve(text(504, "The extension did not answer in time"));
+        resolve(json(504, TIMEOUT_BODY));
       }, requestTimeout(this.env.TEST_REQUEST_TIMEOUT_MS));
       this.pending.set(rid, { sid: this.attachment(ws).sid, resolve, timer });
       try {
