@@ -12,11 +12,11 @@ const PING_MS = 20_000;
 
 /**
  * @param {{ wsBase: string, id: string, secret: string, handle: (req: Request) => Promise<Response>,
- *           agent?: string, pingMs?: number }} opts
+ *           device?: string, agent?: string, pingMs?: number }} opts
  * @returns {{ ws: WebSocket, ready: Promise<{ type: "welcome" } | { type: "rejected", reason: string }>,
- *             closed: Promise<{ code: number, reason: string }>, close: () => void }}
+ *             closed: Promise<{ code: number, reason: string }>, retire: () => void, close: () => void }}
  */
-export function startNodeAgent({ wsBase, id, secret, handle, agent = "node-agent", pingMs = PING_MS }) {
+export function startNodeAgent({ wsBase, id, secret, device, handle, agent = "node-agent", pingMs = PING_MS }) {
   const ws = new WebSocket(`${wsBase}/agent/${id}`);
   let ping;
   let settleReady;
@@ -29,7 +29,7 @@ export function startNodeAgent({ wsBase, id, secret, handle, agent = "node-agent
     });
   });
   ws.addEventListener("open", () => {
-    ws.send(JSON.stringify({ type: "hello", v: PROTOCOL, secret, agent }));
+    ws.send(JSON.stringify({ type: "hello", v: PROTOCOL, secret, agent, device }));
     ping = setInterval(() => ws.readyState === WebSocket.OPEN && ws.send(PING), pingMs);
   });
   ws.addEventListener("message", async (e) => {
@@ -50,7 +50,7 @@ export function startNodeAgent({ wsBase, id, secret, handle, agent = "node-agent
     }
     if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(await toRelayResponse(msg.rid, res)));
   });
-  return { ws, ready, closed, close: () => ws.close(1000, "bye") };
+  return { ws, ready, closed, retire: () => ws.send(JSON.stringify({ type: "retire" })), close: () => ws.close(1000, "bye") };
 }
 
 /** RelayRequest → Request (the host is irrelevant; handlers look at the path). */

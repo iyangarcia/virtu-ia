@@ -12,6 +12,7 @@ import {
   RESPONSE_HEADERS,
   SECRET_RE,
   type AgentHello,
+  type AgentRetire,
   type RelayRejected,
   type RelayResponse,
 } from "../../shared/relay.ts";
@@ -128,12 +129,14 @@ export function parseHello(data: string | ArrayBuffer): HelloResult {
   if (!isObject(msg) || msg.type !== "hello") return { ok: false, reason: "bad-hello" };
   if (msg.v !== RELAY_PROTOCOL) return { ok: false, reason: "protocol" };
   if (typeof msg.secret !== "string" || !SECRET_RE.test(msg.secret)) return { ok: false, reason: "bad-hello" };
+  const { device } = msg;
+  if (device !== undefined && (typeof device !== "string" || !ID_RE.test(device))) return { ok: false, reason: "bad-hello" };
   const agent = typeof msg.agent === "string" ? msg.agent.slice(0, 64) : "";
-  return { ok: true, hello: { type: "hello", v: RELAY_PROTOCOL, secret: msg.secret, agent } };
+  return { ok: true, hello: { type: "hello", v: RELAY_PROTOCOL, secret: msg.secret, agent, ...(device ? { device } : {}) } };
 }
 
-/** Validates a RelayResponse from an authenticated agent; anything else → null (ignored). */
-export function parseResponse(data: string | ArrayBuffer): RelayResponse | null {
+/** Only called after authentication. Parse a response or a retirement request. */
+export function parseResponse(data: string | ArrayBuffer): RelayResponse | AgentRetire | null {
   if (typeof data !== "string") return null;
   let msg: unknown;
   try {
@@ -141,7 +144,9 @@ export function parseResponse(data: string | ArrayBuffer): RelayResponse | null 
   } catch {
     return null;
   }
-  if (!isObject(msg) || msg.type !== "response" || typeof msg.rid !== "string") return null;
+  if (!isObject(msg)) return null;
+  if (msg.type === "retire") return { type: "retire" };
+  if (msg.type !== "response" || typeof msg.rid !== "string") return null;
   if (typeof msg.status !== "number" || !Number.isInteger(msg.status) || msg.status < 200 || msg.status > 599) return null;
   if (!isObject(msg.headers)) return null;
   if (msg.body !== undefined && typeof msg.body !== "string") return null;

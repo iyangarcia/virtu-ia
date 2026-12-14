@@ -1,6 +1,6 @@
 // VirtuIA relay: a Worker plus one Durable Object per student id (contract: shared/relay.ts).
-// The Durable Object holds the student's extension WebSocket (hibernation API) and forwards each
-// /mcp/<id>/... HTTP request over it. It stores nothing but sha256(secret) and logs no bodies or paths.
+// The Durable Object forwards to the most recently connected device. It persists only sha256(secret)
+// and the retirement flag, and logs no bodies or paths.
 
 import { DurableObject } from "cloudflare:workers";
 // The extension's 128 px icon, bundled as bytes (wrangler.toml rule "Data" for *.png).
@@ -11,6 +11,7 @@ import {
   PING,
   PONG,
   RELAY_PROTOCOL,
+  RETIRED_BODY,
   type RelayRejected,
   type RelayRequest,
   type RelayResponse,
@@ -75,6 +76,7 @@ interface Attachment {
   /** Stable socket id: WebSocket objects may be new wrappers after hibernation, so compare these. */
   sid: string;
   authed: boolean;
+  device?: string;
   /** ms epoch when the socket was accepted (unauthed) or authenticated (authed). */
   at: number;
 }
@@ -86,16 +88,24 @@ interface Pending {
 }
 
 const HASH_KEY = "secretHash";
+const MAX_DEVICES = 3;
+
+const retiredLink = () =>
+  new Response(RETIRED_BODY, { status: 410, headers: { "content-type": "application/json" } });
 
 const notConnected = () =>
   new Response(NOT_CONNECTED_BODY, { status: 503, headers: { "content-type": "application/json" } });
 
 export class AgentRoom extends DurableObject<Env> {
+  private retired = false;
   private pending = new Map<string, Pending>();
   private rate: RateWindow = { start: 0, count: 0 };
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
+    ctx.blockConcurrencyWhile(async () => {
+      this.retired = (await ctx.storage.get<boolean>("retired")) === true;
+    });
     // Answered by the runtime without waking the object.
     ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair(PING, PONG));
   }
@@ -127,19 +137,37 @@ export class AgentRoom extends DurableObject<Env> {
     return a ?? { sid: "", authed: false, at: 0 };
   }
 
-  /** The most recently authenticated open socket, if any. */
-  private agent(): WebSocket | undefined {
-    let best: WebSocket | undefined;
-    let bestAt = -1;
+  /** Ping timestamps survive hibernation, as do the authentication attachments. */
+  private agents() {
+    const agents = [];
     for (const ws of this.ctx.getWebSockets()) {
       if (ws.readyState !== WebSocket.OPEN) continue;
       const a = this.attachment(ws);
-      if (a.authed && a.at > bestAt) {
-        best = ws;
-        bestAt = a.at;
-      }
+      if (!a.authed) continue;
+      const lastPing = this.ctx.getWebSocketAutoResponseTimestamp(ws)?.getTime() ?? 0;
+      agents.push({ ws, device: a.device, connectedAt: a.at, lastSeen: Math.max(lastPing, a.at) });
     }
-    return best;
+    return agents.sort((a, b) => b.lastSeen - a.lastSeen);
+  }
+
+  /**
+   * The computer that connected most recently answers, and keeps answering until it disconnects:
+   * pings arrive from every computer every 20 s, so choosing by ping would switch computers (and their
+   * data) between two questions of the same chat. Closes the stale sockets it finds on the way.
+   */
+  private answering(): WebSocket | undefined {
+    const live = this.agents().filter(({ ws, lastSeen }) => !this.dead(ws, lastSeen));
+    return live.sort((a, b) => b.connectedAt - a.connectedAt)[0]?.ws;
+  }
+
+  private disconnect(ws: WebSocket, reason: "replaced" | "stale" | "retired") {
+    const { sid } = this.attachment(ws);
+    try {
+      ws.close(1000, reason);
+    } catch {
+      // already closed
+    }
+    this.failPending(sid);
   }
 
   private reject(ws: WebSocket, reason: RelayRejected["reason"]) {
@@ -154,34 +182,36 @@ export class AgentRoom extends DurableObject<Env> {
   override async webSocketMessage(ws: WebSocket, message: string | ArrayBuffer): Promise<void> {
     const a = this.attachment(ws);
     if (a.authed) {
+      if (this.retired || ws.readyState !== WebSocket.OPEN) return;
       const res = parseResponse(message);
-      if (res) this.settle(res);
+      if (res?.type === "retire") {
+        this.retired = true;
+        await this.ctx.storage.put("retired", true);
+        for (const other of this.ctx.getWebSockets()) this.disconnect(other, "retired");
+      } else if (res) this.settle(a.sid, res);
       return;
     }
+    if (this.retired) return this.reject(ws, "retired");
     if (Date.now() - a.at > HELLO_TIMEOUT_MS) return this.reject(ws, "bad-hello");
     const hello = parseHello(message);
     if (!hello.ok) return this.reject(ws, hello.reason);
 
     const hash = await sha256Hex(hello.hello.secret);
+    if (this.retired) return this.reject(ws, "retired");
     // No other await between get and put: the input gate keeps two first hellos from racing.
     const stored = await this.ctx.storage.get<string>(HASH_KEY);
     if (stored === undefined) await this.ctx.storage.put(HASH_KEY, hash);
     else if (!timingSafeEqual(stored, hash)) return this.reject(ws, "bad-secret");
 
-    const now = Date.now();
-    ws.serializeAttachment({ sid: a.sid, authed: true, at: now } satisfies Attachment);
-    ws.send(JSON.stringify({ type: "welcome", v: RELAY_PROTOCOL } satisfies RelayWelcome));
-    for (const other of this.ctx.getWebSockets()) {
-      const o = this.attachment(other);
-      if (o.sid !== a.sid && o.authed) {
-        try {
-          other.close(1000, "replaced");
-        } catch {
-          // already closed
-        }
-        this.failPending(o.sid);
-      }
+    if (ws.readyState !== WebSocket.OPEN || this.attachment(ws).authed) return;
+    const { device } = hello.hello;
+    let count = 1; // Reserve a slot for this hello, including on timestamp ties.
+    for (const other of this.agents()) {
+      if (!device || other.device === device || count >= MAX_DEVICES) this.disconnect(other.ws, "replaced");
+      else count++;
     }
+    ws.serializeAttachment({ sid: a.sid, authed: true, at: Date.now(), device } satisfies Attachment);
+    ws.send(JSON.stringify({ type: "welcome", v: RELAY_PROTOCOL } satisfies RelayWelcome));
   }
 
   override async webSocketClose(ws: WebSocket, code: number, reason: string): Promise<void> {
@@ -202,13 +232,13 @@ export class AgentRoom extends DurableObject<Env> {
       if (p.sid !== sid) continue;
       clearTimeout(p.timer);
       this.pending.delete(rid);
-      p.resolve(notConnected());
+      p.resolve(this.retired ? retiredLink() : notConnected());
     }
   }
 
-  private settle(res: RelayResponse) {
+  private settle(sid: string, res: RelayResponse) {
     const p = this.pending.get(res.rid);
-    if (!p) return;
+    if (!p || p.sid !== sid) return;
     clearTimeout(p.timer);
     this.pending.delete(res.rid);
     // The entry is gone from `pending` now, so every path below must resolve, or the AI's request
@@ -222,29 +252,26 @@ export class AgentRoom extends DurableObject<Env> {
    * Closes `ws` and fails its pending requests if it has gone silent (no auto-answered ping lately).
    * The extension notices too (missed pongs) and reconnects; until then the AI gets the fast 503.
    */
-  private dead(ws: WebSocket): boolean {
-    const lastPing = this.ctx.getWebSocketAutoResponseTimestamp(ws)?.getTime() ?? 0;
-    if (!isStale(Math.max(lastPing, this.attachment(ws).at), Date.now())) return false;
-    try {
-      ws.close(1000, "stale");
-    } catch {
-      // already closed
-    }
-    this.failPending(this.attachment(ws).sid);
+  private dead(ws: WebSocket, lastSeen: number): boolean {
+    if (!isStale(lastSeen, Date.now())) return false;
+    this.disconnect(ws, "stale");
     return true;
   }
 
   // ---- HTTP forwarding ----
 
   private async forward(request: Request, path: string): Promise<Response> {
+    if (this.retired) return retiredLink();
     if (!rateAllow(this.rate, Date.now())) return text(429, "Too many requests");
-    const ws = this.agent();
-    if (!ws) return notConnected();
-    if (this.dead(ws)) return notConnected();
+    if (!this.answering()) return notConnected();
     if (this.pending.size >= MAX_INFLIGHT) return text(503, "Too many requests in flight");
     if (contentLengthTooLarge(request.headers.get("content-length"))) return text(413, "Request body too large");
     const body = await readCapped(request.body);
+    if (this.retired) return retiredLink();
     if (!body) return text(413, "Request body too large");
+    // A computer may have disconnected or connected while we read the body.
+    const ws = this.answering();
+    if (!ws) return notConnected();
 
     const rid = crypto.randomUUID();
     const msg: RelayRequest = {
@@ -255,8 +282,6 @@ export class AgentRoom extends DurableObject<Env> {
       headers: requestHeaders(request.headers),
       ...(body.byteLength ? { body: bytesToBase64(body) } : {}),
     };
-    // The agent may have gone while the body was read.
-    if (ws.readyState !== WebSocket.OPEN) return notConnected();
     return new Promise<Response>((resolve) => {
       const timer = setTimeout(() => {
         this.pending.delete(rid);

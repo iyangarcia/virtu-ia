@@ -112,6 +112,12 @@ test("base64 round trip, including large and binary data", () => {
 });
 
 test("parseHello", () => {
+  const hello = { type: "hello", v: 1, secret: SECRET, agent: "test", device: "a-_".padEnd(22, "b") };
+  assert.deepEqual(parseHello(JSON.stringify(hello)), { ok: true, hello });
+  for (const device of [null, 1, "", "a".repeat(21), "a".repeat(23), "a".repeat(21) + "="]) {
+    assert.deepEqual(parseHello(JSON.stringify({ ...hello, device })), { ok: false, reason: "bad-hello" });
+  }
+  assert.deepEqual(parseHello('{"type":"retire"}'), { ok: false, reason: "bad-hello" });
   const ok = parseHello(JSON.stringify({ type: "hello", v: 1, secret: SECRET, agent: "0.2.0" }));
   assert.deepEqual(ok, { ok: true, hello: { type: "hello", v: 1, secret: SECRET, agent: "0.2.0" } });
   assert.deepEqual(parseHello("not json"), { ok: false, reason: "bad-hello" });
@@ -126,6 +132,7 @@ test("parseHello", () => {
 });
 
 test("parseResponse validates and filters headers", () => {
+  assert.deepEqual(parseResponse('{"type":"retire"}'), { type: "retire" });
   const r = parseResponse(
     JSON.stringify({ type: "response", rid: "r1", status: 200, headers: { "Content-Type": "application/json", "Set-Cookie": "x" }, body: "e30=" }),
   );
@@ -197,7 +204,7 @@ test("agentHttpResponse: a malformed agent header gives null (the relay answers 
   for (const bad of ["a\r\nset-cookie: x=1", "café ☕", "x\u0000y"]) {
     // parseResponse keeps the allow-listed names; their values come from the agent unchecked.
     const parsed = parseResponse(JSON.stringify({ type: "response", rid: "r", status: 200, headers: { "content-type": bad } }));
-    assert.ok(parsed, "still a well-formed frame");
+    assert.ok(parsed?.type === "response", "still a well-formed frame");
     assert.equal(agentHttpResponse(parsed!, body), null, JSON.stringify(bad));
   }
 });

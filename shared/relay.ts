@@ -8,15 +8,15 @@
 //   extension service worker ◄── RelayRequest ───────────────────────────┘
 //                            ─── RelayResponse ──► Durable Object ──► HTTP response to the AI
 //
-// Connector URL given to the student: `${RELAY_URL}/mcp/${id}/${token}` (stable; "Cambiar enlace"
-// replaces both `id` and `token`, so the old URL reaches a Durable Object no agent connects to any
-// more (503). The secret stays: the new Durable Object binds it on the first hello).
+// "Cambiar enlace" replaces id, token and secret. An authenticated agent can retire the old link
+// permanently (HTTP 410), even if other computers are still connected to it.
 //
 // Agent connection: `new WebSocket(`${RELAY_WS_URL}/agent/${id}`)`, then the agent sends AgentHello
 // as its first message. Browsers can't set headers on a WebSocket, hence the hello message.
 //  - First hello ever for an id: the Durable Object stores sha256(secret) and accepts.
 //  - Later hellos must present the same secret (constant-time compare of the hashes), else
-//    RelayRejected { reason: "bad-secret" } and close. A newer accepted connection replaces the older.
+//    RelayRejected { reason: "bad-secret" } and close. Up to three devices share a link. A legacy
+//    hello without a device replaces every other connection.
 //  - Until the hello is accepted, nothing is forwarded to that socket.
 //
 // Keepalive: every AGENT_PING_MS the agent sends the text frame PING; the Durable Object answers PONG
@@ -34,7 +34,7 @@
 //    the hash.
 //  - Only REQUEST_HEADERS are forwarded to the agent, and only RESPONSE_HEADERS back to the client.
 //  - Any other path on the relay → 404. CORS is not needed (AI clients call server-side).
-//  - Only the not-connected 503 has a JSON body; 413/429/502/504 and the in-flight 503 are text/plain.
+//  - The not-connected 503 and retired 410 have JSON bodies. Other errors are text/plain.
 //    The relay also rate-limits each student (relay/src/logic.ts RATE_LIMIT_PER_MINUTE → 429).
 //  - The agent answers only POST (stateless MCP, JSON responses); GET/DELETE → 405 with `allow: POST`,
 //    so the SDK client does not hold a GET SSE stream open until the relay timeout.
@@ -68,6 +68,8 @@ export interface AgentHello {
   type: "hello";
   v: typeof RELAY_PROTOCOL;
   secret: string;
+  /** Per-install random id, absent on extension 0.4.0. */
+  device?: string;
   /** Extension version, for the relay's own diagnostics only. */
   agent: string;
 }
@@ -79,7 +81,7 @@ export interface RelayWelcome {
 
 export interface RelayRejected {
   type: "rejected";
-  reason: "bad-secret" | "bad-hello" | "protocol";
+  reason: "bad-secret" | "bad-hello" | "protocol" | "retired";
 }
 
 export interface RelayRequest {
@@ -103,7 +105,11 @@ export interface RelayResponse {
   body?: string;
 }
 
-export type AgentMessage = AgentHello | RelayResponse;
+export interface AgentRetire {
+  type: "retire";
+}
+
+export type AgentMessage = AgentHello | AgentRetire | RelayResponse;
 export type RelayMessage = RelayWelcome | RelayRejected | RelayRequest;
 
 /** JSON-RPC error body for "the student's Chrome isn't connected" (HTTP 503). Spanish: students read it via the AI. */
@@ -114,6 +120,15 @@ export const NOT_CONNECTED_BODY = JSON.stringify({
     code: -32001,
     message:
       "VirtuIA no está conectado: abre Chrome en el ordenador del estudiante (con la extensión VirtuIA activada) y vuelve a intentarlo.",
+  },
+});
+
+export const RETIRED_BODY = JSON.stringify({
+  jsonrpc: "2.0",
+  id: null,
+  error: {
+    code: -32002,
+    message: "Este enlace ya no funciona: se cambió desde VirtuIA. Conecta el nuevo.",
   },
 });
 

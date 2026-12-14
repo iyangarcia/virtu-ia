@@ -188,6 +188,59 @@ async function main() {
     check("legit agent still serving after the intruder", still.status === 200, `status ${still.status}`);
   }
 
+  // Independent room, manual pings so activity order is deterministic.
+  {
+    const room = b64url(16);
+    const url = `${RELAY}/mcp/${room}/${token}`;
+    const pause = () => new Promise((resolve) => setTimeout(resolve, 30));
+    const closedWith = async (socket, reason) => {
+      const event = await Promise.race([socket.closed, new Promise((resolve) => setTimeout(resolve, 3000))]);
+      return event?.code === 1000 && event.reason === reason;
+    };
+    const open = async (device, label) => {
+      await pause();
+      const socket = startNodeAgent({ wsBase: WS, id: room, secret, device, pingMs: 3_600_000,
+        handle: async () => new Response(label) });
+      check(`${label} connected`, (await socket.ready).type === "welcome");
+      return socket;
+    };
+    const query = async () => (await post(url, "{}")).text();
+    const first = b64url(16);
+    const a = await open(first, "A");
+    const b = await open(b64url(16), "B");
+    check("newest device answers, first stays connected", await query() === "B" && a.ws.readyState === WebSocket.OPEN);
+    await pause();
+    a.ws.send("ping");
+    await pause();
+    check("a ping from A doesn't move the answers away from B", await query() === "B");
+    const a2 = await open(first, "A2");
+    check("same device replaces only itself", await closedWith(a, "replaced") && b.ws.readyState === WebSocket.OPEN);
+    const c = await open(b64url(16), "C");
+    await pause();
+    b.ws.send("ping");
+    const d = await open(b64url(16), "D");
+    check("fourth device evicts A2, older B pinged more recently", await closedWith(a2, "replaced") && await query() === "D");
+    const old = await open(undefined, "legacy");
+    check("legacy hello replaces all", (await Promise.all([b, c, d].map((s) => closedWith(s, "replaced")))).every(Boolean));
+    const modern = await open(b64url(16), "modern");
+    const unauth = new WebSocket(`${WS}/agent/${room}`);
+    const refused = await new Promise((resolve) => {
+      unauth.onopen = () => unauth.send('{"type":"retire"}');
+      unauth.onmessage = (e) => resolve(JSON.parse(e.data));
+      setTimeout(() => resolve(null), 3000);
+    });
+    check("unauthenticated retirement refused", refused?.reason === "bad-hello" && await query() === "modern");
+    modern.retire();
+    check("retire closes all devices", await closedWith(modern, "retired") && await closedWith(old, "retired"));
+    for (const response of [await post(url, "{}"), await fetch(url + "/x")]) {
+      const body = await response.json();
+      check("retired link → 410 Spanish JSON-RPC", response.status === 410 && body.jsonrpc === "2.0" && body.id === null &&
+        typeof body.error?.code === "number" && body.error.message === "Este enlace ya no funciona: se cambió desde VirtuIA. Conecta el nuevo.");
+    }
+    const again = startNodeAgent({ wsBase: WS, id: room, secret, device: first, handle });
+    check("retired room rejects even the original secret", (await again.ready).reason === "retired");
+  }
+
   // Bad hello → rejected.
   {
     const ws = new WebSocket(`${WS}/agent/${b64url(16)}`);
