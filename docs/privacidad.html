@@ -19,7 +19,7 @@
 <body>
 
 <h1>Política de privacidad de VirtuIA</h1>
-<p><small>Última actualización: 7 de diciembre de 2026</small></p>
+<p><small>Última actualización: 14 de diciembre de 2026</small></p>
 
 <p>VirtuIA es una extensión de Chrome que guarda en tu ordenador lo que ves en el Campus Virtual
 de la Universidad de Oviedo y deja que tu IA (ChatGPT, Claude o Gemini) lo consulte cuando le preguntas.
@@ -41,8 +41,10 @@ Es una herramienta no oficial, sin relación con la Universidad de Oviedo, cread
 Las imágenes, los vídeos y los comprimidos no se descargan.</p>
 
 <h2>Dónde se guardan</h2>
-<p>Solo en tu ordenador, dentro de Chrome. No hay ninguna copia en ningún otro sitio: ni nosotros ni nadie más
-tiene tus archivos.</p>
+<p>Los datos del campus y los archivos que añades a «Mis apuntes» se guardan solo en ese ordenador, dentro de Chrome.</p>
+<p>Si usas la misma cuenta de Google y tienes activada la sincronización de Chrome, solo se sincronizan tu enlace
+personal y su clave, con la fecha y la versión del enlace. Viajan cifrados en tu cuenta de Google.
+Google no se los envía a Iyán García.</p>
 
 <h2>Quién los recibe</h2>
 <ul>
@@ -52,20 +54,22 @@ tiene tus archivos.</p>
     chats para entrenar, desactiva «mejorar el modelo» en los ajustes de tu IA.</li>
   <li><strong>El servicio de conexión.</strong> Las preguntas de tu IA y las respuestas de VirtuIA pasan por un
     pequeño servicio de conexión que mantiene Iyán García en Cloudflare. Lo deja pasar todo sin guardarlo ni
-    registrarlo. Lo único que guarda es una huella cifrada de tu enlace personal, para reconocerlo; con esa huella
-    no se puede reconstruir el enlace. Cloudflare, como cualquier proveedor de internet, trata datos técnicos de
+    registrarlo. Para comprobar la conexión recibe tu clave y un identificador aleatorio de cada instalación.
+    Guarda una huella de la clave y si el enlace se ha retirado. Con esa huella no se puede reconstruir la clave.
+    Cloudflare, como cualquier proveedor de internet, trata datos técnicos de
     la conexión (por ejemplo, la dirección IP) para que el servicio funcione.</li>
 </ul>
 <p>Tus datos no se venden, no se usan para publicidad y no se usan para nada distinto de responder a tu IA.</p>
 
 <h2>Tu enlace personal</h2>
 <p>El enlace que pegas en tu IA es la llave: quien lo tenga puede hacer preguntas a tu VirtuIA mientras tu Chrome
-esté abierto. No lo compartas. Si crees que alguien lo tiene, pulsa «Cambiar» en la página «Conecta tus IAs»:
-el enlace antiguo deja de funcionar al momento.</p>
+esté abierto. No lo compartas. Si crees que alguien lo tiene, pulsa «Cambiar enlace» en «Conecta tus IAs»
+y pega el nuevo en cada IA. El cambio se aplica a todos tus ordenadores cuando Chrome los sincroniza.
+Puedes tener hasta tres conectados a la vez. Si conectas un cuarto, se desconecta el que lleva más tiempo sin usarse.</p>
 
 <h2>Cómo borrarlo todo</h2>
 <ol>
-  <li>En <code>chrome://extensions</code>, pulsa <em>Quitar</em> en VirtuIA. Se borra todo lo que guardaba en Chrome.</li>
+  <li>En <code>chrome://extensions</code>, pulsa <em>Quitar</em> en VirtuIA para borrar los datos locales. Comprueba que la has quitado en cada ordenador.</li>
   <li>Quita también el conector de VirtuIA en tu IA.</li>
   <li>Lo que ya enviaste a tu IA en tus chats lo guarda la empresa de esa IA: puedes borrarlo desde sus ajustes.</li>
 </ol>

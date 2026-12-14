@@ -511,7 +511,7 @@ async function load(): Promise<void> {
 // ------------------------------------------------------------------ top: «Conecta tus IAs» / status, and «Ajustes»
 
 // Not "snapshot": it is large, and syncState.lastSync already says whether a sync happened.
-const STATUS_KEYS = [AGENT_KEYS.enabled, AGENT_KEYS.state, AGENT_KEYS.stats, "syncState", TOO_BIG_KEY, UPDATE_KEYS.update] as const;
+const STATUS_KEYS = [AGENT_KEYS.enabled, AGENT_KEYS.state, AGENT_KEYS.stats, AGENT_KEYS.adopted, "syncState", TOO_BIG_KEY, UPDATE_KEYS.update] as const;
 
 async function renderStatus(): Promise<void> {
   const got = await chrome.storage.local.get([...STATUS_KEYS]);
@@ -520,15 +520,17 @@ async function renderStatus(): Promise<void> {
   const stats = got[AGENT_KEYS.stats] as AgentStats | undefined;
   const sync = got.syncState as SyncState | undefined;
 
-  // Same test as the welcome page's step 3: an AI has actually asked for something.
-  const connectedOnce = (stats?.requests ?? 0) > 0;
+  const connectedOnce = got[AGENT_KEYS.adopted] === true || (stats?.requests ?? 0) > 0;
   const view = statusSentence({ enabled, ...(agent ? { agent } : {}), synced: !!sync?.lastSync });
   // Before the first request the blue card says what is missing; after it, only the plain button.
   $("connect").hidden = connectedOnce;
   $("openConnect").hidden = !connectedOnce;
-  // A red line only when the connection fails, with what to do; nothing when all is fine.
+  // A red line only when the connection fails, with what to do; a grey one when a fourth computer took
+  // this one's place (the only "off" while switched on, ui/status.ts); nothing when all is fine.
   const connState = $("connState");
-  connState.textContent = view.tone === "error" ? [view.text, view.hint].filter(Boolean).join(". ") : "";
+  const shown = view.tone === "error" || (view.tone === "off" && enabled);
+  connState.textContent = shown ? [view.text, view.hint].filter(Boolean).join(". ") : "";
+  connState.className = view.tone === "error" ? "syncline error" : "syncline";
   connState.hidden = !connState.textContent;
 
   // «Actualizar ahora» / «Actualizando…» and the line under it (SPEC 3.1, 4.2), incl. «sincronización a medias».

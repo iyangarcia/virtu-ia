@@ -32,6 +32,12 @@ export function statusSentence({ enabled, agent, synced }: StatusInput): StatusV
       return { tone: "error", text: "Sin conexión ahora mismo", hint: "Comprueba tu Internet. Se vuelve a intentar solo." };
     case "rejected":
       return { tone: "error", text: "No se pudo conectar", hint: "Pulsa «Conecta tus IAs», después «Cambiar enlace» y pega el enlace nuevo en tu IA." };
+    case "off":
+      // A fourth computer took this one's place (SPEC 3.3); it reconnects when Chrome starts again.
+      if (agent.error === "replaced") {
+        return { tone: "off", text: "Desconectado en este ordenador", hint: "Ya hay 3 ordenadores conectados con tu enlace. Cierra y abre Chrome para usarlo aquí." };
+      }
+      return { tone: "busy", text: "Conectando…" };
     default:
       // "connecting", "off" while starting up, or nothing written yet.
       return { tone: "busy", text: "Conectando…" };

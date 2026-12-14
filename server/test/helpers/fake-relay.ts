@@ -9,6 +9,7 @@ import {
   PING,
   PONG,
   RELAY_PROTOCOL,
+  RETIRED_BODY,
   REQUEST_HEADERS,
   REQUEST_TIMEOUT_MS,
   RESPONSE_HEADERS,
@@ -137,6 +138,7 @@ export interface FakeRelay {
 
 export async function startFakeRelay(port = 0, onLog?: (e: RelayLogEntry) => void): Promise<FakeRelay> {
   const hashes = new Map<string, Buffer>();
+  const retired = new Set<string>();
   const agents = new Map<string, Socket>();
   const pending = new Map<string, Pending>();
   const sockets = new Set<Duplex>();
@@ -152,6 +154,7 @@ export async function startFakeRelay(port = 0, onLog?: (e: RelayLogEntry) => voi
     const m = /^\/mcp\/([^/?#]+)(\/.*)?$/.exec(req.url ?? "");
     if (!m || !ID_RE.test(m[1]!)) return void res.writeHead(404).end("Not found");
     const id = m[1]!;
+    if (retired.has(id)) return void res.writeHead(410, { "content-type": "application/json" }).end(RETIRED_BODY);
     const chunks: Buffer[] = [];
     let size = 0;
     for await (const c of req as AsyncIterable<Buffer>) {
@@ -224,6 +227,7 @@ export async function startFakeRelay(port = 0, onLog?: (e: RelayLogEntry) => voi
         };
         if (msg.type !== "hello" || typeof msg.secret !== "string" || !SECRET_RE.test(msg.secret)) return reject("bad-hello");
         if (msg.v !== RELAY_PROTOCOL) return reject("protocol");
+        if (retired.has(id)) return reject("retired");
         const h = createHash("sha256").update(msg.secret).digest();
         const stored = hashes.get(id);
         if (stored && !timingSafeEqual(stored, h)) return reject("bad-secret");
@@ -234,6 +238,10 @@ export async function startFakeRelay(port = 0, onLog?: (e: RelayLogEntry) => voi
         if (prev && prev !== ws) prev.close(4000);
         note({ ev: "welcome", id });
         return ws.send(JSON.stringify({ type: "welcome", v: RELAY_PROTOCOL }));
+      }
+      if (msg.type === "retire" && agents.get(id) === ws) {
+        retired.add(id);
+        return ws.close();
       }
       if (msg.type === "response" && typeof msg.rid === "string") pending.get(msg.rid)?.resolve(msg as unknown as RelayResponse);
     };

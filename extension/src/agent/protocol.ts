@@ -13,13 +13,18 @@ import {
 // Pure pieces of the agent (no chrome APIs; server/test imports them): identity generation, the
 // token check, relay message parsing, header filtering, base64 and the reconnect backoff.
 
-export interface AgentIdentity {
+interface Credentials {
   /** 22 chars base64url; names the student's Durable Object on the relay (public, in the URL). */
   id: string;
-  /** 43 chars base64url; proves to the relay that this extension owns `id`. Never leaves the hello. */
+  /** 43 chars base64url; proves to the relay that this extension owns `id`. */
   secret: string;
   /** 22 chars base64url; secret path segment of the connector URL, checked here. Rotatable. */
   token: string;
+}
+
+export interface AgentIdentity extends Credentials {
+  gen: number;
+  createdAt: number;
 }
 
 export function randomB64url(bytes: number, getRandomValues = (a: Uint8Array) => crypto.getRandomValues(a)): string {
@@ -29,23 +34,44 @@ export function randomB64url(bytes: number, getRandomValues = (a: Uint8Array) =>
 
 /** 16 bytes → 22 chars (id, token); 32 bytes → 43 chars (secret). */
 export const newToken = () => randomB64url(16);
-export const newIdentity = (): AgentIdentity => ({ id: randomB64url(16), secret: randomB64url(32), token: newToken() });
+export const newIdentity = (): AgentIdentity => ({
+  id: randomB64url(16), secret: randomB64url(32), token: newToken(), gen: 0, createdAt: Date.now(),
+});
 
-/** "Cambiar enlace": a new id (a new Durable Object on the relay) and a new token; same secret. */
-export const rotatedIdentity = (current: AgentIdentity): AgentIdentity => ({ id: randomB64url(16), secret: current.secret, token: newToken() });
+export const rotatedIdentity = (current: AgentIdentity): AgentIdentity => ({ ...newIdentity(), gen: current.gen + 1 });
+
+/** Both computers must agree even when they created their first links in the same millisecond. */
+export function winningIdentity(a: AgentIdentity, b: AgentIdentity): AgentIdentity {
+  if (a.gen !== b.gen) return a.gen > b.gen ? a : b;
+  if (a.createdAt !== b.createdAt) return a.createdAt < b.createdAt ? a : b;
+  return a.id <= b.id ? a : b;
+}
 
 /**
  * Does a change of the stored identity need a new relay connection? Yes when the id changed
  * ("Cambiar enlace"); not for the first identity being created (startAgent is connecting with it).
  */
-export const idChanged = (prev: unknown, next: unknown): boolean => isValidIdentity(prev) && isValidIdentity(next) && prev.id !== next.id;
+export const idChanged = (prev: unknown, next: unknown): boolean => hasCredentials(prev) && isValidIdentity(next) && prev.id !== next.id;
 
 /** The background keeps one connection per key; a new id or secret means a new connection. */
 export const connectionKey = (wsBase: string, identity: AgentIdentity) => `${wsBase}/agent/${identity.id}|${identity.secret}`;
 
+function hasCredentials(x: unknown): x is Credentials {
+  const i = x as Partial<Credentials> | null;
+  return !!i && typeof i.id === "string" && ID_RE.test(i.id) && typeof i.secret === "string" && SECRET_RE.test(i.secret)
+    && typeof i.token === "string" && TOKEN_RE.test(i.token);
+}
+
 export function isValidIdentity(x: unknown): x is AgentIdentity {
-  const i = x as Partial<AgentIdentity> | null;
-  return !!i && typeof i === "object" && ID_RE.test(i.id ?? "") && SECRET_RE.test(i.secret ?? "") && TOKEN_RE.test(i.token ?? "");
+  const i = x as AgentIdentity;
+  return hasCredentials(x) && Number.isSafeInteger(i.gen) && i.gen >= 0 && Number.isSafeInteger(i.createdAt) && i.createdAt >= 0;
+}
+
+/** v0.4.0 had no creation date. Assign it once, retaining the existing link and secret. */
+export function localIdentity(x: unknown, now: number): AgentIdentity | undefined {
+  if (isValidIdentity(x)) return x;
+  if (!hasCredentials(x) || "gen" in x || "createdAt" in x) return;
+  return { id: x.id, secret: x.secret, token: x.token, gen: 0, createdAt: now };
 }
 
 /** Constant-time string comparison (time depends only on the length of `expected`). */

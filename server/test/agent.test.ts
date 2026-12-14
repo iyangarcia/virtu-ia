@@ -15,11 +15,13 @@ import {
   idChanged,
   isValidIdentity,
   newIdentity,
+  randomB64url,
   parseRelayMessage,
   pathHasToken,
   rotatedIdentity,
   safeEqual,
   toBase64,
+  winningIdentity,
 } from "../../extension/src/agent/protocol.ts";
 import { aiConnectionEnabled, relayBases, type AgentStateName } from "../../extension/src/agent/state.ts";
 import type { DataStore, StoredFile } from "../../shared/mcp/store.ts";
@@ -42,13 +44,24 @@ test("identity: id/token 22 chars, secret 43, base64url, all different", () => {
   assert.equal(isValidIdentity(null), false);
 });
 
-test("«Cambiar enlace»: new id and token, same secret; the background reconnects for a new id only", () => {
+test("winner: highest generation, oldest timestamp, then stable id regardless of order", () => {
+  const a = { ...newIdentity(), id: "A".repeat(22), createdAt: 123 };
+  const b = { ...newIdentity(), id: "B".repeat(22), createdAt: 123 };
+  for (const [winner, loser] of [[{ ...b, gen: 1, createdAt: 456 }, a], [{ ...b, createdAt: 100 }, a], [a, b]] as const) {
+    assert.equal(winningIdentity(winner, loser), winner);
+    assert.equal(winningIdentity(loser, winner), winner);
+  }
+});
+
+test("«Cambiar enlace»: new id, token and secret; the background reconnects for a new id only", () => {
   const a = newIdentity();
   const b = rotatedIdentity(a);
   assert.ok(isValidIdentity(b));
   assert.notEqual(b.id, a.id);
   assert.notEqual(b.token, a.token);
-  assert.equal(b.secret, a.secret);
+  assert.notEqual(b.secret, a.secret);
+  assert.equal(a.gen, 0);
+  assert.equal(b.gen, 1);
   assert.ok(idChanged(a, b));
   assert.equal(idChanged(undefined, a), false, "first identity: startAgent is already using it");
   assert.equal(idChanged(a, { ...a, token: b.token }), false);
@@ -72,6 +85,7 @@ test("token check: /<token>, /<token>/…, ?query; anything else is 404", () => 
 test("relay message parsing rejects malformed frames", () => {
   assert.deepEqual(parseRelayMessage('{"type":"welcome","v":1}'), { type: "welcome", v: 1 });
   assert.deepEqual(parseRelayMessage('{"type":"rejected","reason":"bad-secret"}'), { type: "rejected", reason: "bad-secret" });
+  assert.deepEqual(parseRelayMessage('{"type":"rejected","reason":"retired"}'), { type: "rejected", reason: "retired" });
   const r = parseRelayMessage('{"type":"request","rid":"1","method":"POST","path":"/t","headers":{"accept":"x","n":5}}');
   assert.deepEqual(r, { type: "request", rid: "1", method: "POST", path: "/t", headers: { accept: "x" }, body: undefined });
   for (const bad of ["pong", "{", "null", "[]", '{"type":"request","rid":1}', '{"type":"request","rid":"1","method":"POST","path":"/","body":5}', '{"type":"x"}', 42])
@@ -189,6 +203,7 @@ function makeAgent(identity = newIdentity(), extra: Partial<ConstructorParameter
   const conn = new AgentConnection({
     url: `${relay.url.replace(/^http/, "ws")}/agent/${identity.id}`,
     secret: identity.secret,
+    device: randomB64url(16),
     token: () => identity.token,
     version: "test",
     handler: mcpHandler(memoryStore(), "test"),
@@ -272,9 +287,11 @@ test("requests beyond MAX_INFLIGHT get 503 from the agent (injected fake socket)
   let release!: () => void;
   const gate = new Promise<void>((r) => (release = r));
   const id = newIdentity();
+  const device = randomB64url(16);
   const conn = new AgentConnection({
     url: "ws://fake/agent/x",
     secret: id.secret,
+    device,
     token: () => id.token,
     version: "test",
     handler: async () => {
@@ -285,7 +302,7 @@ test("requests beyond MAX_INFLIGHT get 503 from the agent (injected fake socket)
   });
   conn.start();
   fake.onopen!({});
-  assert.deepEqual(JSON.parse(sent[0]!), { type: "hello", v: 1, secret: id.secret, agent: "test" });
+  assert.deepEqual(JSON.parse(sent[0]!), { type: "hello", v: 1, secret: id.secret, device, agent: "test" });
   fake.onmessage!({ data: '{"type":"welcome","v":1}' });
   assert.equal(conn.state, "connected");
   for (let i = 0; i <= MAX_INFLIGHT; i++)
@@ -302,19 +319,24 @@ test("requests beyond MAX_INFLIGHT get 503 from the agent (injected fake socket)
   conn.stop();
 });
 
-test("after «Cambiar enlace» the new id connects with the same secret; the old link gets 503", async () => {
+test("after «Cambiar enlace» the new id connects with a fresh secret; the old link gets 410", async () => {
   const before = makeAgent();
   before.conn.start();
   await waitFor(() => before.conn.state === "connected");
   // What the background does on the identity change: stop the old connection, start the new one.
   const next = rotatedIdentity(before.identity);
+  assert.ok(before.conn.retire());
   before.conn.stop();
   const after = makeAgent(next);
   after.conn.start();
   await waitFor(() => after.conn.state === "connected");
   await waitFor(() => !relay.agents.has(before.identity.id));
   const old = await fetch(connectorUrl(before.identity.id, before.identity.token, relay.url), { method: "POST", body: "{}" });
-  assert.equal(old.status, 503);
+  assert.equal(old.status, 410);
+  const retry = makeAgent(before.identity);
+  retry.conn.start();
+  await waitFor(() => retry.conn.state === "rejected");
+  assert.equal(retry.conn.active, false);
   const oldTokenNewId = await fetch(connectorUrl(next.id, before.identity.token, relay.url), { method: "POST", body: "{}" });
   assert.equal(oldTokenNewId.status, 404);
   const client = new Client({ name: "t", version: "0" });

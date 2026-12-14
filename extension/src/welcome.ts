@@ -2,8 +2,8 @@
 // welcome page) and from the side panel's connect button. It holds the privacy and «no oficial» notes,
 // «Abrir el Campus Virtual», one button per AI, the link with Copiar / Cambiar, and the phone note.
 // Everything is built with textContent.
-import { changeLink } from "./agent/identity.ts";
-import { AGENT_KEYS } from "./agent/state.ts";
+import { send } from "./messages.ts";
+import { AGENT_KEYS, type AgentState } from "./agent/state.ts";
 import { AI_SPECS, autoConnect, DEV_AUTOFILL_KEY } from "./autofill/index.ts";
 import type { AiId, FillResult } from "./autofill/types.ts";
 import { copyText, flash, h } from "./ui/dom.ts";
@@ -67,6 +67,12 @@ function aiButton(id: AiId): HTMLElement {
 async function showLink(): Promise<void> {
   link = await currentLink();
   $<HTMLInputElement>("linkBox").value = link;
+  const got = await chrome.storage.local.get([AGENT_KEYS.adopted, AGENT_KEYS.state]);
+  const state = got[AGENT_KEYS.state] as AgentState | undefined;
+  const adopted = got[AGENT_KEYS.adopted] === true && state?.state !== "rejected";
+  $("connected").hidden = !adopted;
+  $("more").hidden = !adopted;
+  $("choose").hidden = $("steps").hidden = $("free").hidden = adopted;
 }
 
 async function loadDevUrls(): Promise<void> {
@@ -76,6 +82,10 @@ async function loadDevUrls(): Promise<void> {
 
 $("openCampus").addEventListener("click", () => void chrome.tabs.create({ url: CAMPUS_URL }));
 $("cards").replaceChildren(...ORDER.map(aiButton));
+$("more").addEventListener("click", () => {
+  $("more").hidden = true;
+  $("steps").hidden = $("free").hidden = false;
+});
 
 $("copyLink").addEventListener("click", async () => {
   flash($("copyLink"), (await copyText(link)) ? "¡Copiado!" : "No se pudo copiar");
@@ -88,7 +98,7 @@ $("rotateYes").addEventListener("click", async () => {
   const yes = $<HTMLButtonElement>("rotateYes");
   yes.disabled = true;
   try {
-    const url = await changeLink();
+    const url = await send<string>({ type: "change-link" });
     link = url;
     $<HTMLInputElement>("linkBox").value = url;
     $("confirmRotate").hidden = true;
@@ -102,10 +112,12 @@ $("rotateYes").addEventListener("click", async () => {
   }
 });
 
-// The link changed somewhere else (the side panel's «Cambiar enlace»), or a test set its local pages.
+// The link changed in another tab or computer, or a test set its local pages.
 chrome.storage.onChanged.addListener((changes, area) => {
   if (area !== "local") return;
-  if (AGENT_KEYS.identity in changes || AGENT_KEYS.devRelayUrl in changes) void showLink();
+  const state = changes[AGENT_KEYS.state];
+  const rejectionChanged = state && [state.oldValue, state.newValue].some((v) => (v as AgentState | undefined)?.state === "rejected");
+  if (AGENT_KEYS.identity in changes || AGENT_KEYS.adopted in changes || AGENT_KEYS.devRelayUrl in changes || rejectionChanged) void showLink();
   if (DEV_AUTOFILL_KEY in changes) void loadDevUrls();
 });
 void showLink();

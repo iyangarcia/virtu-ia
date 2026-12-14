@@ -1,9 +1,9 @@
 // What the agent (the extension's link to the relay, so web AIs can read the student's data) publishes
 // in chrome.storage.local for the side panel and welcome page. Pure types; no chrome APIs.
 //
-//   agent          AgentIdentity { id, secret, token }: created once on first run. Never shown, except
-//                  id + token inside the connector URL (connectorUrl() in agent/identity.ts).
-//                  «Cambiar enlace» (changeLink()) replaces id and token; the secret stays.
+//   agent          AgentIdentity { id, secret, token, gen, createdAt }: the only key mirrored to sync.
+//   agentDevice    Random per installation, never synced.
+//   agentAdopted   Whether this install adopted its current link from sync.
 //   aiConnection   boolean, default true (absent = true). false: the agent disconnects and stays off.
 //   agentState     AgentState: the connection state, written on every change.
 //   agentStats     AgentStats: counters and timestamps for diagnostics (written on connect, close and request;
@@ -11,7 +11,7 @@
 //   devRelayUrl    string, dev/test only: replaces RELAY_URL (http(s):// or ws(s)://, no trailing slash).
 
 export type AgentStateName =
-  /** aiConnection is off (or the agent was never started). */
+  /** aiConnection is off, the computer was replaced or the agent was never started. */
   | "off"
   /** Opening the socket, or waiting for the relay's welcome. */
   | "connecting"
@@ -43,6 +43,8 @@ export interface AgentStats {
 
 export const AGENT_KEYS = {
   identity: "agent",
+  device: "agentDevice",
+  adopted: "agentAdopted",
   enabled: "aiConnection",
   state: "agentState",
   stats: "agentStats",

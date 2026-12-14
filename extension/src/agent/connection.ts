@@ -1,4 +1,4 @@
-import { AGENT_PING_MS, MAX_INFLIGHT, PING, PONG, RELAY_PROTOCOL, type AgentHello, type RelayResponse } from "../../../shared/relay.ts";
+import { AGENT_PING_MS, MAX_INFLIGHT, PING, PONG, RELAY_PROTOCOL, type AgentHello, type AgentRetire, type RelayResponse } from "../../../shared/relay.ts";
 import { answer, backoffMs, busyResponse, parseRelayMessage, pathHasToken, type RequestHandler } from "./protocol.ts";
 import type { AgentStateName } from "./state.ts";
 
@@ -24,6 +24,7 @@ export interface AgentOptions {
   /** Full WebSocket URL: `${relayWsUrl}/agent/${id}`. */
   url: string;
   secret: string;
+  device: string;
   /** Read on every request, so a rotated token applies at once. */
   token: () => string;
   /** Extension version, sent in the hello. */
@@ -86,6 +87,17 @@ export class AgentConnection {
     this.setState(state, error);
   }
 
+  /** Queue retire before the closing handshake. Delivery is best effort. */
+  retire(): boolean {
+    if (this.state !== "connected" || this.ws?.readyState !== OPEN) return false;
+    try {
+      this.ws.send(JSON.stringify({ type: "retire" } satisfies AgentRetire));
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
   private setState(state: AgentStateName, error?: string) {
     this.state = state;
     this.o.onState?.(state, error);
@@ -119,7 +131,7 @@ export class AgentConnection {
     }
     this.ws = ws;
     ws.onopen = () => {
-      const hello: AgentHello = { type: "hello", v: RELAY_PROTOCOL, secret: this.o.secret, agent: this.o.version };
+      const hello: AgentHello = { type: "hello", v: RELAY_PROTOCOL, secret: this.o.secret, agent: this.o.version, device: this.o.device };
       ws.send(JSON.stringify(hello));
       this.helloTimer = setTimeout(() => this.drop("no welcome from relay"), this.o.helloTimeoutMs);
     };
@@ -128,6 +140,9 @@ export class AgentConnection {
     ws.onclose = (ev) => {
       if (this.ws !== ws) return;
       this.o.onEvent?.("close");
+      if (ev.reason === "retired") return this.stop("rejected", "retired");
+      // Reconnecting immediately would evict another computer in a loop.
+      if (ev.reason === "replaced") return this.stop("off", "replaced");
       this.drop(ev.code && ev.code !== 1000 ? `closed (${ev.code}${ev.reason ? ` ${ev.reason}` : ""})` : "closed");
     };
   }
@@ -142,6 +157,7 @@ export class AgentConnection {
     this.ws = null;
     const delay = backoffMs(this.attempt++, this.o.random);
     this.setState("offline", reason);
+    if (!this.running) return;
     clearTimeout(this.reconnectTimer);
     this.reconnectTimer = setTimeout(() => this.connect(), delay);
   }

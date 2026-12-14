@@ -1,13 +1,12 @@
 import { idbStore } from "../store/idb.ts";
 import { AgentConnection, type AgentEvent } from "./connection.ts";
-import { changeLink, connectorUrl, getIdentity, relayBasesNow, setCachedIdentity } from "./identity.ts";
+import { changeLink, connectorUrl, getDevice, getIdentity, relayBasesNow, setRetireHandler } from "./identity.ts";
 import { mcpHandler } from "./mcp.ts";
-import { connectionKey, idChanged, isValidIdentity } from "./protocol.ts";
+import { connectionKey, idChanged, isValidIdentity, type AgentIdentity } from "./protocol.ts";
 import { AGENT_KEYS, aiConnectionEnabled, type AgentState, type AgentStateName, type AgentStats } from "./state.ts";
 
 // Chrome glue for the agent, background service worker only: startAgent() and the listeners. The
-// identity and connector URL live in identity.ts (pages import that one, not this file, so they don't
-// bundle the MCP server); they are re-exported here for convenience.
+// identity and connector URL live in identity.ts and are re-exported here for the welcome page messages.
 export { changeLink, connectorUrl, getIdentity };
 
 const KEEPALIVE_ALARM = "agent-keepalive";
@@ -16,6 +15,7 @@ const KEEPALIVE_ALARM = "agent-keepalive";
 
 let conn: AgentConnection | null = null;
 let connKey = "";
+let connectedId = "";
 let token = "";
 /** Last pong, in memory only: writing it to storage every ~20 s woke every open page for nothing. */
 let lastPong: number | undefined;
@@ -62,12 +62,15 @@ function onAgentEvent(ev: AgentEvent) {
  * Connects to the relay unless the student switched the AI connection off or the relay rejected
  * this extension. Idempotent: called on startup, install, every worker wake and by the alarm.
  */
-export async function startAgent(): Promise<void> {
+export async function startAgent(resumeReplaced = false): Promise<void> {
+  // Even a rejected link can be superseded while Chrome was closed.
+  const identity = await getIdentity();
   const got = await chrome.storage.local.get([AGENT_KEYS.enabled, AGENT_KEYS.state]);
   if (!aiConnectionEnabled(got[AGENT_KEYS.enabled])) return stopAgent();
-  if ((got[AGENT_KEYS.state] as AgentState | undefined)?.state === "rejected") return;
+  const state = got[AGENT_KEYS.state] as AgentState | undefined;
+  if (state?.state === "rejected" || (!resumeReplaced && state?.error === "replaced")) return;
 
-  const [identity, { ws }] = await Promise.all([getIdentity(), relayBasesNow()]);
+  const [device, { ws }] = await Promise.all([getDevice(), relayBasesNow()]);
   token = identity.token;
   const url = `${ws}/agent/${identity.id}`;
   // The id is in the key, so "Cambiar enlace" (new id) gives a new connection.
@@ -78,13 +81,18 @@ export async function startAgent(): Promise<void> {
   }
   conn?.stop();
   connKey = key;
+  connectedId = identity.id;
   conn = new AgentConnection({
     url,
     secret: identity.secret,
+    device,
     token: () => token,
     version: chrome.runtime.getManifest().version,
     handler: mcpHandler(idbStore, chrome.runtime.getManifest().version),
-    onState: (state, error) => void writeState(state, error).catch(() => undefined),
+    onState: (state, error) => {
+      void writeState(state, error).catch(() => undefined);
+      if (state === "rejected" && error === "retired") void getIdentity().catch(() => undefined);
+    },
     onEvent: onAgentEvent,
   });
   conn.start();
@@ -94,27 +102,68 @@ export async function stopAgent(): Promise<void> {
   conn?.stop();
   conn = null;
   connKey = "";
+  connectedId = "";
   await writeState("off");
 }
 
-/** After "Cambiar enlace": drop the old id's socket and connect with the new one (if switched on). */
+/** A migration at startup can discard an old link before its normal socket has opened. Give it
+ * one short chance to authenticate and retire, without serving requests or scheduling retries. */
+async function retirePrevious(old: AgentIdentity): Promise<void> {
+  if (conn && connectedId === old.id) {
+    const sent = conn.retire();
+    const rejected = conn.state === "rejected";
+    conn.stop();
+    conn = null;
+    if (sent || rejected) return;
+  }
+  const got = await chrome.storage.local.get(AGENT_KEYS.enabled);
+  if (!aiConnectionEnabled(got[AGENT_KEYS.enabled])) return;
+  const [{ ws }, device] = await Promise.all([relayBasesNow(), getDevice()]);
+  await new Promise<void>((resolve) => {
+    const temporary = new AgentConnection({
+      url: `${ws}/agent/${old.id}`,
+      secret: old.secret,
+      device,
+      version: chrome.runtime.getManifest().version,
+      token: () => old.token,
+      handler: async () => new Response(null, { status: 410 }),
+      onState: (state) => {
+        if (state === "connected") temporary.retire();
+        if (state !== "connecting" && state !== "off") finish();
+      },
+    });
+    const timer = setTimeout(finish, 3000);
+    function finish() {
+      clearTimeout(timer);
+      temporary.stop();
+      resolve();
+    }
+    temporary.start();
+  });
+}
+
+/** Reconnect after rotation or adoption, including a previously rejected or replaced connection. */
 async function reconnectForNewLink(): Promise<void> {
-  const got = await chrome.storage.local.get([AGENT_KEYS.enabled, AGENT_KEYS.state]);
+  const got = await chrome.storage.local.get(AGENT_KEYS.enabled);
   if (!aiConnectionEnabled(got[AGENT_KEYS.enabled])) return;
   // A fresh Durable Object accepts our secret, so a "rejected" state is worth retrying now.
-  if ((got[AGENT_KEYS.state] as AgentState | undefined)?.state === "rejected") await writeState("connecting");
+  await writeState("connecting");
   await startAgent();
 }
 
 /** Registers listeners and the keepalive alarm, and connects. Call once from background.ts. */
 export function initAgent(): void {
+  setRetireHandler(retirePrevious);
   chrome.storage.onChanged.addListener((changes, area) => {
+    if (area === "sync" && AGENT_KEYS.identity in changes) {
+      void getIdentity(changes[AGENT_KEYS.identity]!.newValue).catch(() => undefined);
+      return;
+    }
     if (area !== "local") return;
     let newId = false;
     if (AGENT_KEYS.identity in changes) {
       const { oldValue: prev, newValue: next } = changes[AGENT_KEYS.identity]!;
       if (isValidIdentity(next)) {
-        setCachedIdentity(next);
         token = next.token; // a new token applies to the next request
         newId = idChanged(prev, next);
       }
@@ -122,7 +171,7 @@ export function initAgent(): void {
     if (AGENT_KEYS.enabled in changes) {
       if (aiConnectionEnabled(changes[AGENT_KEYS.enabled]!.newValue)) {
         // Switching it back on is also how a "rejected" state is retried.
-        void writeState("connecting").then(startAgent);
+        void writeState("connecting").then(() => startAgent());
       } else void stopAgent();
     } else if (newId) {
       // "Cambiar enlace": reconnect to the new id (startAgent's key includes it).

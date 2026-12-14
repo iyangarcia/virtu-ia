@@ -32,6 +32,7 @@
       p { margin: 0; }
       .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; margin-bottom: 10px; }
       .connect { border-color: var(--accent); }
+      #connected { color: var(--ok); }
       .facts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px 24px; }
       .facts strong { display: block; margin-bottom: 3px; }
       .privacy { margin-top: 10px; padding-top: 8px; border-top: 1px solid var(--line); }
@@ -98,9 +99,11 @@
               <svg class="chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg>
             </summary>
             <ul>
+              <li>Con la sincronización de Chrome activada, tu enlace y su clave viajan cifrados en tu cuenta de Google. Google no se los envía a Iyán García.</li>
+              <li>Puedes usar el mismo enlace en tres ordenadores. Los archivos que añadas a «Mis apuntes» se quedan en ese ordenador.</li>
               <li>El servicio de conexión transmite las respuestas sin guardarlas ni registrarlas.</li>
               <li>Tus notas solo se guardan si tienes activada la opción «Dejar que mi IA vea mis notas» en Ajustes.</li>
-              <li>Si desinstalas VirtuIA, se borran los datos que guardó en Chrome.</li>
+              <li>Si desinstalas VirtuIA, se borran los datos guardados en este ordenador.</li>
             </ul>
           </details>
         </div>
@@ -112,10 +115,12 @@
       </section>
 
       <section class="card connect">
-        <h2>Elige una o varias IAs</h2>
-        <div class="ais" id="cards"></div>
+        <h2 id="connected" hidden>Tu IA ya está conectada</h2>
+        <h2 id="choose" hidden>Elige una o varias IAs</h2>
+        <button id="more" type="button" hidden>Conectar otra IA</button>
+        <div id="steps" hidden><div class="ais" id="cards"></div></div>
         <div class="usage small">
-          <p>Puedes usar el plan gratuito.</p>
+          <p id="free" hidden>Puedes usar el plan gratuito.</p>
           <p>En el móvil o en la app de escritorio, deja este Chrome abierto.</p>
         </div>
       </section>
@@ -134,7 +139,7 @@
             <button id="rotate" type="button">Cambiar enlace</button>
           </div>
           <div id="confirmRotate" hidden>
-            <p>El enlace anterior dejará de funcionar. Pega el nuevo en cada IA que uses.</p>
+            <p>El enlace cambiará en todos tus ordenadores sincronizados. Pega el nuevo en cada IA que uses.</p>
             <div class="row">
               <button id="rotateYes" type="button">Sí, cambiar</button>
               <button id="rotateNo" type="button">Cancelar</button>

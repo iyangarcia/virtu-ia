@@ -32,10 +32,11 @@ Después pregúntale como siempre:
 Tu IA busca en tus apuntes, avisos, entregas y fechas de examen, y te dice de qué archivo y página lo ha sacado. Con Chrome abierto en tu ordenador, también funciona desde la app de tu IA en el móvil.
 
 TUS DATOS
-• Todo se guarda solo en tu ordenador, dentro de Chrome.
+• Los datos del campus y los archivos que añades se guardan solo en tu ordenador, dentro de Chrome.
+• Si activas la sincronización de Chrome, tu enlace y su clave viajan cifrados en tu cuenta de Google. Google no se los envía a Iyán García. «Cambiar enlace» los cambia en todos tus ordenadores sincronizados.
 • Tu IA recibe solo lo que necesita para responder, cuando lo pide, bajo las normas de su empresa.
 • Nunca lee tu contraseña, los datos de tus compañeros ni lo que entregas en el campus.
-• Desinstalar VirtuIA lo borra todo.
+• Desinstalar VirtuIA borra los datos locales de ese ordenador.
 Política de privacidad: https://iyangarcia.github.io/virtu-ia/privacidad.html
 
 La IA puede equivocarse. Comprueba siempre las fechas de examen y la información importante en el campus.
@@ -65,7 +66,7 @@ Consultar tu Campus Virtual de la Universidad de Oviedo: buscar y abrir tus apun
 
 | Permiso | Justificación |
 |---|---|
-| `storage` | Guarda en el navegador los ajustes del estudiante y el estado de la sincronización con su campus. |
+| `storage` | Guarda los ajustes y el estado de actualización en el navegador. Solo sincroniza entre ordenadores el enlace y su clave, con la fecha y la versión del enlace. |
 | `unlimitedStorage` | Los apuntes del campus (PDF, diapositivas) ocupan cientos de MB y se guardan solo en el ordenador del estudiante, no en ningún otro sitio. |
 | `alarms` | Programa la sincronización automática cada 6 horas y mantiene activa la conexión con la IA del estudiante mientras Chrome está abierto. |
 | `notifications` | Avisa al estudiante cuando aparece un anuncio nuevo en los foros de sus asignaturas; se puede desactivar en Ajustes. |

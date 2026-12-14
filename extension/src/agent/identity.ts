@@ -1,31 +1,89 @@
-import { connectorUrl as relayConnectorUrl, RELAY_URL } from "../../../shared/relay.ts";
-import { isValidIdentity, newIdentity, rotatedIdentity, type AgentIdentity } from "./protocol.ts";
+import { connectorUrl as relayConnectorUrl, ID_RE, RELAY_URL } from "../../../shared/relay.ts";
+import { isValidIdentity, localIdentity, newIdentity, randomB64url, rotatedIdentity, winningIdentity, type AgentIdentity } from "./protocol.ts";
 import { AGENT_KEYS, relayBases } from "./state.ts";
 
-// The extension's relay identity and connector URL, for any extension context (side panel, welcome page,
-// background). Kept apart from agent/index.ts so the pages don't bundle the connection, the MCP
-// server and its SDK: this file imports only shared/relay.ts, protocol.ts and state.ts.
-
-let identityPromise: Promise<AgentIdentity> | null = null;
-
-/** The extension's relay identity, created on first use and kept in chrome.storage.local `agent`. */
-export function getIdentity(): Promise<AgentIdentity> {
-  identityPromise ??= (async () => {
-    const { [AGENT_KEYS.identity]: stored } = await chrome.storage.local.get(AGENT_KEYS.identity);
-    if (isValidIdentity(stored)) return stored;
-    const fresh = newIdentity();
-    await chrome.storage.local.set({ [AGENT_KEYS.identity]: fresh });
-    return fresh;
-  })().catch((err: unknown) => {
-    identityPromise = null;
-    throw err;
-  });
-  return identityPromise;
+// Only the background worker writes identities. Install, startup, sync events and open welcome
+// pages may all arrive together. Re-read storage inside the queue instead of caching a stale link.
+let chain = Promise.resolve();
+function serialized<T>(run: () => Promise<T>): Promise<T> {
+  const result = chain.then(run);
+  chain = result.then(() => undefined, () => undefined);
+  return result;
 }
 
-/** Replaces this context's cached identity (the background does it when storage changes). */
-export function setCachedIdentity(identity: AgentIdentity): void {
-  identityPromise = Promise.resolve(identity);
+let retire: (old: AgentIdentity) => Promise<void> = async () => {};
+export function setRetireHandler(handler: typeof retire) {
+  retire = handler;
+}
+
+const key = AGENT_KEYS.identity;
+async function readSync() {
+  // Distinguish an unavailable sync area from an empty one. Keep using the local mirror
+  // on a read failure, but never publish over an identity we couldn't read.
+  const data = await chrome.storage.sync.get(key).catch(() => null);
+  if (!data) return null;
+  const value = data[key];
+  return isValidIdentity(value) ? value : undefined;
+}
+
+function same(a: unknown, b: AgentIdentity) {
+  return isValidIdentity(a) && a.id === b.id && a.gen === b.gen && a.createdAt === b.createdAt
+    && a.secret === b.secret && a.token === b.token;
+}
+
+async function saveLocal(previous: AgentIdentity | undefined, next: AgentIdentity, adopted: boolean) {
+  if (previous && previous.id !== next.id) await retire(previous).catch(() => undefined);
+  await chrome.storage.local.set({ [key]: next, [AGENT_KEYS.adopted]: adopted });
+}
+
+async function reconcile(observed?: unknown, requireSync = false): Promise<AgentIdentity> {
+  let synced = await readSync();
+  if (requireSync && synced === null) throw new Error("No se pudo leer el enlace sincronizado");
+  const stored = (await chrome.storage.local.get(key))[key];
+  const local = localIdentity(stored, Date.now());
+  // Keep the event candidate too: a concurrent local write may already have overwritten it.
+  let winner = local;
+  for (const candidate of [synced, observed]) {
+    if (isValidIdentity(candidate)) winner = winner ? winningIdentity(winner, candidate) : candidate;
+  }
+  if (!winner) {
+    winner = newIdentity();
+    await saveLocal(undefined, winner, false);
+    synced = await readSync();
+    if (synced) {
+      // Sync arrived during creation. Never overwrite it with an unconditional first write.
+      const selected = winningIdentity(winner, synced);
+      if (selected.id !== winner.id) await saveLocal(winner, selected, true);
+      return selected;
+    }
+  } else if (!same(stored, winner)) {
+    await saveLocal(local, winner, winner.id !== local?.id);
+  }
+  if (synced !== null && !same(synced, winner)) {
+    // A transient quota failure must not disconnect an existing installation. Retry on next wake.
+    const { id, secret, token, gen, createdAt } = winner;
+    await chrome.storage.sync.set({ [key]: { id, secret, token, gen, createdAt } }).catch(() => undefined);
+  }
+  return winner;
+}
+
+export function getIdentity(observed?: unknown): Promise<AgentIdentity> {
+  return serialized(() => reconcile(observed));
+}
+
+let devicePromise: Promise<string> | undefined;
+export function getDevice(): Promise<string> {
+  devicePromise ??= (async () => {
+    const device = (await chrome.storage.local.get(AGENT_KEYS.device))[AGENT_KEYS.device];
+    if (typeof device === "string" && ID_RE.test(device)) return device;
+    const fresh = randomB64url(16);
+    await chrome.storage.local.set({ [AGENT_KEYS.device]: fresh });
+    return fresh;
+  })().catch((err: unknown) => {
+    devicePromise = undefined;
+    throw err;
+  });
+  return devicePromise;
 }
 
 export async function relayBasesNow() {
@@ -39,15 +97,13 @@ export async function connectorUrl(): Promise<string> {
   return relayConnectorUrl(id, token, http);
 }
 
-/**
- * "Cambiar enlace": a new id and a new token, so the old URL reaches a Durable Object nobody answers
- * any more (503) and its holder can't even tell when Chrome is open. The secret stays; the new
- * Durable Object binds it on the first hello. The background worker sees the change in storage and
- * reconnects to the new id (agent/index.ts initAgent), which also retries a "rejected" state.
- */
-export async function changeLink(): Promise<string> {
-  const next = rotatedIdentity(await getIdentity());
-  await chrome.storage.local.set({ [AGENT_KEYS.identity]: next });
-  identityPromise = Promise.resolve(next);
-  return connectorUrl();
+/** Publish first so a failed rotation leaves the old link usable. */
+export function changeLink(): Promise<string> {
+  return serialized(async () => {
+    const current = await reconcile(undefined, true);
+    const next = rotatedIdentity(current);
+    await chrome.storage.sync.set({ [key]: next });
+    await saveLocal(current, next, false);
+    return relayConnectorUrl(next.id, next.token, (await relayBasesNow()).http);
+  });
 }

@@ -48,6 +48,10 @@ test("status sentence: connected with and without data, connecting, off, errors"
   assert.equal(statusSentence({ enabled: true, agent: at("connecting"), synced: true }).text, "Conectando…");
   assert.equal(statusSentence({ enabled: true, synced: false }).text, "Conectando…"); // nothing written yet
   assert.equal(statusSentence({ enabled: true, agent: at("off"), synced: true }).text, "Conectando…"); // switched back on, starting
+  // A fourth computer took this one's place (SPEC 3.3): grey, not a yellow «Conectando…» forever.
+  const replaced = statusSentence({ enabled: true, agent: at("off", "replaced"), synced: true });
+  assert.deepEqual([replaced.tone, replaced.text], ["off", "Desconectado en este ordenador"]);
+  assert.match(replaced.hint!, /Cierra y abre Chrome/);
   const off = statusSentence({ enabled: false, agent: at("connected"), synced: true });
   assert.deepEqual([off.tone, off.text], ["off", "Apagado"]);
   assert.equal(statusSentence({ enabled: true, agent: at("offline", "socket closed"), synced: true }).tone, "error");

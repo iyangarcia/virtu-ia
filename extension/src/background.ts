@@ -2,7 +2,7 @@ import { isImportant, seenAll } from "../../shared/digest.ts";
 import { isWarming, warmTextCache } from "../../shared/mcp/extract.ts";
 import { LATEST_RELEASE_API } from "../../shared/release.ts";
 import { isUpload, type Resource, type Snapshot, UPLOAD_SECTION } from "../../shared/types.ts";
-import { initAgent, startAgent } from "./agent/index.ts";
+import { changeLink, connectorUrl, initAgent, startAgent } from "./agent/index.ts";
 import { AGENT_KEYS } from "./agent/state.ts";
 import { type BridgeDeps, DEV_BRIDGE_KEY, devBridgeOn, sendToBridge } from "./bridge.ts";
 import { knownFiles } from "./download.ts";
@@ -296,6 +296,10 @@ const fromExtensionPage = (sender: chrome.runtime.MessageSender) => sender.id ==
 
 async function handle(msg: Message, sender: chrome.runtime.MessageSender): Promise<unknown> {
   switch (msg.type) {
+    case "connector-url":
+    case "change-link":
+      if (!fromExtensionPage(sender)) throw new Error("No permitido");
+      return msg.type === "change-link" ? changeLink() : connectorUrl();
     case "snapshot-collected":
       await onSnapshot(msg.snapshot);
       return null;
@@ -419,7 +423,7 @@ chrome.runtime.onInstalled.addListener(({ reason }) => {
 chrome.runtime.onStartup.addListener(() => {
   void markCutShort(); // Chrome was closed in the middle of a sync
   void ensureAlarms();
-  void startAgent();
+  void startAgent(true);
 });
 
 // Every time the worker starts (install, browser start, or woken by an event/alarm after Chrome

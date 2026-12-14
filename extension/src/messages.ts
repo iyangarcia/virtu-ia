@@ -12,6 +12,7 @@ import { SYNC_ERRORS } from "./ui/status.ts";
 // The student's files and the snapshot the AI reads live in IndexedDB (store/idb.ts).
 
 export type Message =
+  | { type: "connector-url" | "change-link" } // welcome page only, serialized by the background
   | { type: "snapshot-collected"; snapshot: Snapshot } // content -> background: store, notify, deliver
   | { type: "upload-file"; resource: Resource; filename: string; contentType: string; base64: string } // content -> background: store in IndexedDB (+ dev bridge if on); also the side panel («Añadir archivo») -> background for the student's own files (isUpload)
   | { type: "delete-upload"; key: string } // side panel -> background: delete one of the student's own files (key `upload:…` only)
