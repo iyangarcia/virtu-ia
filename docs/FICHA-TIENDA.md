@@ -35,7 +35,7 @@ TUS DATOS
 • Los datos del campus y los archivos que añades se guardan solo en tu ordenador, dentro de Chrome.
 • Si activas la sincronización de Chrome, tu enlace y su clave viajan cifrados en tu cuenta de Google. Google no se los envía a Iyán García. «Cambiar enlace» los cambia en todos tus ordenadores sincronizados.
 • Tu IA recibe solo lo que necesita para responder, cuando lo pide, bajo las normas de su empresa.
-• Nunca lee tu contraseña, los datos de tus compañeros ni lo que entregas en el campus.
+• Nunca lee tu contraseña, los datos de tus compañeros ni el contenido de lo que entregas en el campus: de tus entregas solo guarda si están entregadas y el nombre de los archivos.
 • Desinstalar VirtuIA borra los datos locales de ese ordenador.
 Política de privacidad: https://iyangarcia.github.io/virtu-ia/privacidad.html
 

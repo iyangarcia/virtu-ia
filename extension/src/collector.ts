@@ -1,5 +1,5 @@
 import type { Assignment, CalendarEvent, Course, GradeItem, Resource, Snapshot, Teacher } from "../../shared/types.ts";
-import { activityTextPath, elementText, linkedFiles, linkTarget, mainRegion, pdfAnnotatorFile, textFilename, wantsText } from "./activity.ts";
+import { activityTextPath, elementText, linkedFiles, linkTarget, mainRegion, pdfAnnotatorFile, textFilename, wantsText, withoutOwnSubmission } from "./activity.ts";
 import { htmlToText, MoodleClient, MoodleError } from "./moodle.ts";
 import { hideClassmateNames, type ParsedTeacher, type RawPost, userIdOf } from "./forum-authors.ts";
 import { parseGradeReport, parseMyGroups, parseTeachers } from "./people.ts";
@@ -288,9 +288,10 @@ async function readActivities(client: MoodleClient, course: Course, activities: 
       out.push(r);
       const doc = await client.page(path);
       if (a.modname === "url") r.url = linkTarget(doc) ?? r.url;
-      const region = mainRegion(doc);
+      // An assignment page also shows the student's own submission: only its status and file names are kept (SPEC 2.2).
+      const { region, summary } = withoutOwnSubmission(mainRegion(doc));
       out.push(...linkedFiles(region, { cmid: a.cmid, courseId: course.id, section: a.section, name: a.name }));
-      const text = elementText(region, host);
+      const text = [elementText(region, host), summary].filter(Boolean).join("\n\n");
       if (text) onText(r, text);
     } catch (err) {
       warn(`${a.modname} ${course.shortname}`, err);

@@ -79,7 +79,8 @@ export function linkedFiles(region: Element, base: Omit<Resource, "key" | "url" 
     url.searchParams.delete("forcedownload");
     // /pluginfile.php/<context>/<component>/<area>/<item...>/<file>
     const inner = /\/pluginfile\.php\/\d+(\/.+)$/.exec(url.pathname)?.[1];
-    if (!inner) continue;
+    // The student's own submission is never stored (SPEC 2.2): only its file names, in submissionSummary.
+    if (!inner || inner.startsWith("/assignsubmission_")) continue;
     const key = `${base.cmid}:file:${decodeURIComponent(inner)}`;
     if (byKey.has(key)) continue;
     const filename = decodeURIComponent(url.pathname.split("/").pop() ?? "file");
@@ -87,6 +88,77 @@ export function linkedFiles(region: Element, base: Omit<Resource, "key" | "url" 
     byKey.set(key, { ...base, key, modname: "activity-file", url: url.toString(), filename, name: `${base.name}: ${text && text !== filename ? text : filename}` });
   }
   return [...byKey.values()];
+}
+
+/** Rows of the student's own submission kept for the AI, by their label on the campus (Spanish and English). */
+const SUBMISSION_ROWS: Record<string, string> = {
+  "estado de la entrega": "Tu entrega",
+  "submission status": "Tu entrega",
+  "estado de la calificación": "Calificación",
+  "grading status": "Calificación",
+  "tiempo restante": "Tiempo restante",
+  "time remaining": "Tiempo restante",
+  "fecha de entrega": "Fecha de entrega",
+  "due date": "Fecha de entrega",
+  "fecha límite": "Fecha límite",
+  "cut-off date": "Fecha límite",
+  "última modificación": "Última modificación",
+  "last modified": "Última modificación",
+};
+const FILES_ROW = new Set(["archivos enviados", "file submissions"]);
+
+export interface SubmissionRow {
+  label: string;
+  value: string;
+  /** Names of the files linked in the row (the student's submitted files). */
+  files: string[];
+}
+
+/**
+ * One line about the student's own submission (SPEC 2.2, 7.12): its status and the names of the files handed in,
+ * never their content. Rows not listed above (online text, submission comments, anything new) are left out.
+ */
+export function submissionSummary(rows: SubmissionRow[]): string {
+  const parts: string[] = [];
+  for (const { label, value, files } of rows) {
+    const key = label.replace(/\s+/g, " ").trim().toLowerCase();
+    if (FILES_ROW.has(key)) {
+      if (files.length) parts.push(`Archivos entregados: ${files.join(", ")}`);
+      continue;
+    }
+    const name = SUBMISSION_ROWS[key];
+    if (name && value) parts.push(`${name}: ${value}`);
+  }
+  return parts.join(" · ");
+}
+
+const SUBMISSION_TABLES = ".submissionstatustable, .submissionsummarytable";
+
+/**
+ * An assignment page without the student's own submission: a copy of the region with the submission tables removed
+ * (so neither their text nor their files are read) and the summary line to add to the page text.
+ */
+export function withoutOwnSubmission(region: Element): { region: Element; summary: string } {
+  if (!region.querySelector(SUBMISSION_TABLES)) return { region, summary: "" };
+  const rows: SubmissionRow[] = [];
+  for (const tr of region.querySelectorAll(".submissionstatustable tr, .submissionsummarytable tr")) {
+    const files = [...tr.querySelectorAll<HTMLAnchorElement>('a[href*="/assignsubmission_file/"]')].map((a) => {
+      const last = a.getAttribute("href")?.split("?")[0]?.split("/").pop() ?? "";
+      try {
+        return decodeURIComponent(last).normalize("NFC");
+      } catch {
+        return last;
+      }
+    });
+    rows.push({
+      label: tr.querySelector("th")?.textContent ?? "",
+      value: (tr.querySelector("td")?.textContent ?? "").replace(/\s+/g, " ").trim(),
+      files: [...new Set(files.filter(Boolean))],
+    });
+  }
+  const copy = region.cloneNode(true) as Element;
+  copy.querySelectorAll(SUBMISSION_TABLES).forEach((n) => n.remove());
+  return { region: copy, summary: submissionSummary(rows) };
 }
 
 /** The annotator embeds the teacher's file in its script configuration, outside the page's links. */

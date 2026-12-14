@@ -164,6 +164,13 @@ export class IdbStore implements DataStore {
     }
   }
 
+  /** The student's own submitted files, stored as course material before 0.5.0: removed (SPEC 2.2, 7.12). */
+  async removeOwnSubmissions(): Promise<void> {
+    for (const { key } of await allFiles()) {
+      if (key.includes(":file:/assignsubmission_")) await this.deleteFile(key);
+    }
+  }
+
   /** Is this exactly what is already stored under `key`? */
   async sameBytes(key: string, bytes: Uint8Array): Promise<boolean> {
     const existing = await get<StoredFile>("files", key);

@@ -47,6 +47,7 @@ async function collectSections(t: TestContext, state: "ok" | "unavailable" | "in
       const second = path === "/course/view.php?id=7&section=1";
       const body = {
         textContent: path,
+        querySelector: () => null,
         cloneNode: () => ({ textContent: path, querySelectorAll: () => [] }),
         querySelectorAll: (selector: string) => selector.includes("/mod/") ? (main ? [topics, heading, empty] : second ? [onetopic] : []) : [],
       };
