@@ -145,6 +145,44 @@ async function getCourses(client: MoodleClient, scope: "inprogress" | "all", war
 
 // ---------------------------------------------------------------- course contents
 
+interface SectionTitles {
+  byCmid: Map<number, string>;
+  byId: Map<number, string>;
+}
+
+/** Onetopic can leave the headings empty. Use the course state only to label items found in HTML. */
+async function getSectionTitles(client: MoodleClient, course: Course, warn: Warn): Promise<SectionTitles> {
+  const byCmid = new Map<number, string>();
+  const byId = new Map<number, string>();
+  try {
+    const raw = await client.call<string>("core_courseformat_get_state", { courseid: course.id });
+    const state: {
+      section: Array<{ id: number; number: number; title: string }>;
+      cm: Array<{ id: number; sectionnumber: number; sectionid?: number }>;
+    } = JSON.parse(raw);
+    const byNumber = new Map<number, string>();
+    for (const s of state.section) {
+      const title = s.title?.trim();
+      if (!title) continue;
+      byId.set(Number(s.id), title);
+      byNumber.set(Number(s.number), title);
+    }
+    for (const cm of state.cm) {
+      const title = byNumber.get(Number(cm.sectionnumber)) ?? byId.get(Number(cm.sectionid));
+      if (title) byCmid.set(Number(cm.id), title);
+    }
+  } catch (err) {
+    // JSON.parse errors can include a fragment of the course state in the warning.
+    warn(`sections ${course.shortname} (WS)`, err instanceof SyntaxError ? "Respuesta no válida" : err);
+  }
+  return { byCmid, byId };
+}
+
+function sectionFromHtml(link: Element): string {
+  const section = link.closest('li.section, [data-for="section"]');
+  return section?.getAttribute("data-sectionname")?.trim() || section?.querySelector(".sectionname")?.textContent?.trim() || "";
+}
+
 async function getCourseContents(
   client: MoodleClient,
   course: Course,
@@ -154,22 +192,24 @@ async function getCourseContents(
   const resources: Resource[] = [];
   const activities: Resource[] = [];
   const forums: ForumRef[] = [];
+  const titles = await getSectionTitles(client, course, warn);
 
   // From the campus pages: Uniovi has core_course_get_contents turned off, so it is never called.
   // Don't parse /course/view.php: formats like Onetopic (used at Uniovi) render only the
   // current tab. The per-course index pages list every activity regardless of format.
   try {
     const doc = await client.page(`/course/resources.php?id=${course.id}`);
-    let section = "";
+    let tableSection = "";
     for (const tr of doc.querySelectorAll<HTMLTableRowElement>("table.generaltable tbody tr")) {
       // The section name is only printed on the first row of each section group.
       const sectionText = tr.querySelector("td")?.textContent?.trim();
-      if (sectionText) section = sectionText;
+      if (sectionText) tableSection = sectionText;
       const a = tr.querySelector<HTMLAnchorElement>('a[href*="/mod/"][href*="view.php?id="]');
       const m = a && /\/mod\/(\w+)\/view\.php\?id=(\d+)/.exec(a.href);
       if (!a || !m) continue;
       const modname = m[1]!;
       const cmid = Number(m[2]);
+      const section = titles.byCmid.get(cmid) ?? tableSection;
       const name = a.textContent?.trim() ?? "";
       if (modname === "folder") {
         resources.push(...(await scrapeFolder(client, course, cmid, name, section, warn)));
@@ -193,7 +233,7 @@ async function getCourseContents(
   } catch (err) {
     warn(`resources ${course.shortname} (HTML)`, err);
   }
-  const pages = await scrapeCoursePages(client, course, warn, onText);
+  const pages = await scrapeCoursePages(client, course, titles, warn, onText);
   resources.push(...pages.files);
   // resources.php lists only resource-type modules (files, folders, pages, links, books): quizzes,
   // assignments, lessons... are found on the section pages.
@@ -259,7 +299,13 @@ async function readActivities(client: MoodleClient, course: Course, activities: 
  *   courses (e.g. CPM at Uniovi) publish everything this way, so resources.php is empty;
  * - every activity linked there, since resources.php leaves out quizzes, assignments and the like.
  */
-async function scrapeCoursePages(client: MoodleClient, course: Course, warn: Warn, onText: OnText): Promise<{ files: Resource[]; activities: Resource[] }> {
+async function scrapeCoursePages(
+  client: MoodleClient,
+  course: Course,
+  titles: SectionTitles,
+  warn: Warn,
+  onText: OnText,
+): Promise<{ files: Resource[]; activities: Resource[] }> {
   const byKey = new Map<string, Resource>();
   const activities = new Map<number, Resource>();
   const texts: string[] = [];
@@ -270,9 +316,10 @@ async function scrapeCoursePages(client: MoodleClient, course: Course, warn: War
     if (text && !texts.includes(text)) texts.push(text);
     for (const a of region.querySelectorAll<HTMLAnchorElement>('a[href*="/mod/"][href*="view.php?id="]')) {
       const m = /\/mod\/(\w+)\/view\.php\?id=(\d+)/.exec(a.href);
-      if (!m || activities.has(Number(m[2]))) continue;
-      const sectionEl = a.closest('li.section, [data-for="section"]');
-      const section = sectionEl?.querySelector(".sectionname, [data-for='section_title']")?.textContent?.trim() ?? "";
+      if (!m) continue;
+      const cmid = Number(m[2]);
+      if (activities.has(cmid)) continue;
+      const section = titles.byCmid.get(cmid) ?? sectionFromHtml(a);
       // The activity name without the type label ("Tarea", "Cuestionario") Moodle adds for screen readers.
       const nameEl = a.querySelector(".instancename") ?? a;
       const name = [...nameEl.childNodes]
@@ -281,7 +328,7 @@ async function scrapeCoursePages(client: MoodleClient, course: Course, warn: War
         .join("")
         .replace(/\s+/g, " ")
         .trim();
-      if (name) activities.set(Number(m[2]), activityResource(client, course, Number(m[2]), m[1]!, name, section));
+      if (name) activities.set(cmid, activityResource(client, course, cmid, m[1]!, name, section));
     }
     for (const a of doc.querySelectorAll<HTMLAnchorElement>('a[href*="/pluginfile.php/"][href*="/course/section/"]')) {
       const url = new URL(a.href);
@@ -295,12 +342,12 @@ async function scrapeCoursePages(client: MoodleClient, course: Course, warn: War
       const line = (a.closest("li, p, td, div")?.textContent ?? "").replace(/\s+/g, " ").trim();
       const label = line.split(/[:.]/)[0]!.trim().slice(0, 80);
       const linkText = a.textContent?.trim() ?? "";
-      const sectionEl = a.closest('li.section, [data-for="section"]');
+      const sectionId = Number(m[1]);
       byKey.set(key, {
         key,
-        cmid: Number(m[1]),
+        cmid: sectionId,
         courseId: course.id,
-        section: sectionEl?.querySelector(".sectionname, [data-for='section_title']")?.textContent?.trim() ?? "",
+        section: titles.byId.get(sectionId) ?? sectionFromHtml(a),
         name: label && label !== linkText ? `${label} (${linkText})` : linkText || filename,
         modname: "section-file",
         url: url.toString(),

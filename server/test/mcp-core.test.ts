@@ -259,6 +259,26 @@ test("MCP round trip: tools listed, version passed, local paths only in local mo
   }
 });
 
+test("list_materials, fetch and cached search use the new section for a previously stored file", async () => {
+  const { store, index, stats } = memoryStore();
+  const f = index["1:/notas.txt"]!;
+  f.resource = { ...f.resource, section: "Seleccionar sección General Colapsar Expandir" };
+  await store.writeText(f, "Termodinámica");
+  const c = await connect(store, true);
+  try {
+    const items = JSON.parse(text(await c.callTool({ name: "list_materials", arguments: { query: "tema 1" } })));
+    assert.equal(items[0].key, f.key);
+    assert.equal(items[0].section, "Tema 1");
+    const result = JSON.parse(text(await c.callTool({ name: "fetch", arguments: { id: `material:${f.key}` } })));
+    assert.equal(result.metadata.section, "Tema 1");
+    const hits = await searchMaterials(store, { query: "termodinamica", limit: 1 });
+    assert.equal(hits.results[0]!.section, "Tema 1");
+    assert.equal(stats.bytes, 0);
+  } finally {
+    await c.close();
+  }
+});
+
 test("list_materials: finds a filename learned only when downloading the file", async () => {
   const { store, index } = memoryStore();
   const r = { ...resource(7, 1, "Tema 1", "Árboles AVL.pdf"), key: "7:/" };

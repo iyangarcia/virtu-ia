@@ -9,6 +9,105 @@ const { MoodleClient } = await import(`${src}/moodle.ts`);
 const fixture = "./fixtures/campus/routes.mjs";
 const { ws } = await import(fixture);
 
+// Minimal DOM for course links. The title container comes before the heading in document order.
+function courseLink(path: string, attribute = "", heading = "", controls = "") {
+  const section = {
+    getAttribute: (name: string) => name === "data-sectionname" ? attribute : null,
+    querySelector(selector: string) {
+      if (selector.includes("section_title")) return { textContent: controls };
+      return selector === ".sectionname" && heading ? { textContent: heading } : null;
+    },
+  };
+  return {
+    href: `https://campus.test${path}`,
+    textContent: "Material",
+    childNodes: [{ textContent: "Material" }],
+    querySelector: () => null,
+    closest: (selector: string) => selector.includes("section") ? section : null,
+  };
+}
+
+async function collectSections(t: TestContext, state: "ok" | "unavailable" | "invalid" = "ok") {
+  const topics = courseLink("/mod/assign/view.php?id=31", " PLANIFICACIÓN ", "Otro título", "Seleccionar sección PLANIFICACIÓN Colapsar Expandir Colapsar todo");
+  const heading = courseLink("/mod/quiz/view.php?id=32", "", " Prácticas ", "Select section Prácticas Collapse Expand");
+  const empty = courseLink("/mod/quiz/view.php?id=33", "", "", "Select section Collapse Expand");
+  const tab = courseLink("/course/view.php?id=7&section=1");
+  const onetopic = courseLink("/mod/quiz/view.php?id=21");
+  // Section id 21 and cmid 21 deliberately refer to different sections.
+  const file = courseLink("/pluginfile.php/999/course/section/21/guia.pdf", "", "Otra sección");
+  const rows = [13, 14].map((id, i) => ({
+    querySelector: (selector: string) => selector === "td" ? { textContent: i ? "" : "Tabla" } : courseLink(`/mod/resource/view.php?id=${id}`),
+  }));
+  const globals = globalThis as Record<string, unknown>;
+  globals.Element = class {};
+  globals.DOMParser = class {
+    parseFromString(path: string) {
+      const main = path === "/course/view.php?id=7";
+      const second = path === "/course/view.php?id=7&section=1";
+      const body = {
+        textContent: path,
+        cloneNode: () => ({ textContent: path, querySelectorAll: () => [] }),
+        querySelectorAll: (selector: string) => selector.includes("/mod/") ? (main ? [topics, heading, empty] : second ? [onetopic] : []) : [],
+      };
+      return {
+        body, querySelector: () => null, createElement: () => ({}), head: { prepend() {} },
+        querySelectorAll(selector: string) {
+          if (main && selector.includes("course/view.php")) return [tab];
+          if (second && selector.includes("/course/section/")) return [file];
+          if (path === "/course/resources.php?id=7" && selector.includes("tbody tr")) return rows;
+          return [];
+        },
+      };
+    }
+  };
+  t.after(() => { delete globals.DOMParser; delete globals.Element; });
+  const requests: unknown[] = [];
+  t.mock.method(globalThis, "fetch", async (url: string, init: { body: string }) => {
+    const { pathname, search, searchParams } = new URL(url);
+    const method = searchParams.get("info");
+    if (!method) return new Response(pathname + search);
+    if (method === "core_courseformat_get_state") {
+      requests.push(JSON.parse(init.body)[0].args);
+      if (state === "unavailable") return Response.json([{ error: true, exception: { errorcode: "servicenotavailable" } }]);
+      if (state === "invalid") return Response.json([{ error: false, data: "contenido del curso" }]);
+    }
+    return Response.json([{ error: false, data: ws[method] }]);
+  });
+  const client = new MoodleClient({ wwwroot: "https://campus.test", sesskey: "x" });
+  const snapshot: Snapshot = await collect(client, { courseScope: "inprogress", replyWindowDays: 7, onProgress: () => undefined });
+  assert.deepEqual(requests, [{ courseid: 7 }]);
+  return { sections: new Map(snapshot.resources.map((r) => [r.key, r.section])), warnings: snapshot.warnings };
+}
+
+test("course state labels Onetopic links, section files by id and resources.php rows without discovering activities", async (t) => {
+  const { sections, warnings } = await collectSections(t);
+  assert.deepEqual(warnings, []);
+  assert.equal(sections.get("21:link"), "Tema 1");
+  assert.equal(sections.get("section21:/guia.pdf"), "General");
+  assert.equal(sections.get("13:/"), "General");
+  assert.equal(sections.get("14:/"), "Tabla", "an unmapped row inherits the table heading");
+  assert.equal(sections.get("31:link"), "PLANIFICACIÓN");
+  assert.equal(sections.has("22:link"), false, "state alone does not add an assignment");
+});
+
+test("unavailable course state warns and uses data-sectionname, then .sectionname, never header controls", async (t) => {
+  const { sections, warnings } = await collectSections(t, "unavailable");
+  assert.deepEqual(warnings, ["core_courseformat_get_state: not available on this site"]);
+  assert.equal(sections.get("31:link"), "PLANIFICACIÓN");
+  assert.equal(sections.get("32:link"), "Prácticas");
+  assert.equal(sections.get("33:link"), "");
+  assert.equal(sections.get("21:link"), "");
+  assert.equal(sections.get("section21:/guia.pdf"), "Otra sección");
+  assert.equal(sections.get("13:/"), "Tabla");
+});
+
+test("malformed course state falls back to HTML without exposing the response in warnings", async (t) => {
+  const { sections, warnings } = await collectSections(t, "invalid");
+  assert.deepEqual(warnings, ["sections DCI (WS): Respuesta no válida"]);
+  assert.equal(sections.get("31:link"), "PLANIFICACIÓN");
+  assert.equal(sections.get("section21:/guia.pdf"), "Otra sección");
+});
+
 for (const status of [404, 500]) {
   test(`grade report HTTP ${status} returns no grades ${status === 404 ? "without" : "with"} a warning`, async (t) => {
     // Only the grade report fails. The other pages are empty.

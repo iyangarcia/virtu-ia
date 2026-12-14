@@ -21,7 +21,7 @@ export const pages = {
       <ul>${act("forum", 30, "Avisos", "Foro")}${act("resource", 13, "Programa", "Archivo")}</ul></li>`),
   "/course/view.php?id=7&section=0": "same as above",
   "/course/view.php?id=7&section=1": page(`${tabs}
-    <li class="section" data-for="section"><h3 class="sectionname">Tema 1</h3>
+    <li class="section" data-for="section"><div data-for="section_title"></div>
       <div class="summary"><p>Tema 1: la persona y su capacidad.</p></div>
       <ul>${act("quiz", 21, "Test del tema 1", "Cuestionario")}${act("assign", 22, "Comentario de sentencia", "Tarea")}${act("page", 11, "Lecturas recomendadas", "Página")}</ul></li>`),
   "/course/resources.php?id=7": page(`<table class="generaltable"><tbody>
@@ -90,6 +90,10 @@ export const ws = {
   core_course_get_enrolled_courses_by_timeline_classification: {
     courses: [{ id: 7, shortname: "DCI", fullname: "Derecho Civil I", viewurl: "https://campus.test/course/view.php?id=7" }],
   },
+  core_courseformat_get_state: JSON.stringify({
+    section: [{ id: 21, number: 0, title: "General" }, { id: 42, number: 1, title: "Tema 1" }],
+    cm: [{ id: 13, sectionnumber: 0 }, { id: 21, sectionnumber: 1 }, { id: 22, sectionnumber: 1, sectionid: 42 }],
+  }),
   core_calendar_get_action_events_by_timesort: { events: [] },
   core_calendar_get_calendar_upcoming_view: { events: [] },
 };

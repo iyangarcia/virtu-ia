@@ -104,17 +104,18 @@ export function displayTitle(r: Pick<Resource, "modname" | "name" | "filename">)
  * (known to the snapshot, deliberately not downloaded: archives, binaries, media, too large). Ordered by the snapshot, which follows the campus pages.
  */
 export function buildEntries(snapshot: Snapshot | null, index: Record<string, StoredFile>, skipped: Record<string, number>): FileEntry[] {
-  const order = new Map<string, number>();
-  snapshot?.resources.forEach((r, i) => order.set(r.key, i));
+  // An unchanged file keeps its original record, even when its section changes on the campus.
+  const current = new Map(snapshot?.resources.map((r, order) => [r.key, { order, section: r.section }]));
   const out: FileEntry[] = [];
   const base = snapshot?.resources.length ?? 0;
   let extra = 0;
   for (const f of Object.values(index)) {
     const r = f.resource;
+    const latest = current.get(f.key);
     out.push({
       key: f.key,
       courseId: r.courseId,
-      section: r.section || "General",
+      section: (latest?.section ?? r.section) || "General",
       title: displayTitle(r),
       filename: r.filename,
       type: fileType(r.filename ?? f.path, f.contentType),
@@ -124,7 +125,7 @@ export function buildEntries(snapshot: Snapshot | null, index: Record<string, St
       storedAt: f.storedAt,
       contentType: f.contentType,
       url: r.url,
-      order: order.get(f.key) ?? base + extra++,
+      order: latest?.order ?? base + extra++,
       ...(isUpload(r) ? { upload: true } : {}),
     });
   }
@@ -144,7 +145,7 @@ export function buildEntries(snapshot: Snapshot | null, index: Record<string, St
       size: r.filesize,
       stored: false,
       url: r.url,
-      order: order.get(r.key)!,
+      order: current.get(r.key)!.order,
     });
   }
   return out.sort((a, b) => a.order - b.order);

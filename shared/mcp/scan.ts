@@ -64,6 +64,7 @@ export async function scanMaterials(
       ? (!course || uploadsOnly) && (courseId === undefined || courseId === f.resource.courseId)
       : !uploadsOnly && (!ids || ids.has(f.resource.courseId)) && (courseId === undefined || f.resource.courseId === courseId);
   const files = Object.values(await store.index()).filter((f: StoredFile) => wanted(f) && kindOf(f) !== "other");
+  const sections = new Map(s?.resources?.map((r) => [r.key, r.section]));
   const courseName = (f: StoredFile) => (isUpload(f.resource) ? UPLOAD_SECTION : s?.courses.find((c) => c.id === f.resource.courseId)?.shortname);
   const terms = fold(query).split(/\s+/).filter(Boolean);
   const results: MaterialHit[] = [];
@@ -102,7 +103,7 @@ export async function scanMaterials(
           key: f.key,
           courseId: f.resource.courseId,
           course: courseName(f),
-          section: f.resource.section,
+          section: sections.get(f.key) ?? f.resource.section,
           name: f.resource.name,
           filename: f.resource.filename,
           location,

@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { StoredFile } from "../../shared/mcp/store.ts";
 import type { Resource, Snapshot } from "../../shared/types.ts";
+import { needsDownload } from "../../extension/src/download.ts";
 import {
   blobMime,
   buildEntries,
@@ -136,6 +137,22 @@ test("entries: stored files plus skipped ones, in campus order, unknown last", (
   assert.equal(displayTitle(resources[5]!), "zz-diagrama.png");
   assert.equal(displayTitle(resources[0]!), "Apuntes tema 1");
   assert.equal(buildEntries(null, {}, {}).length, 0);
+});
+
+test("Mis apuntes groups and filters unchanged files by the latest section without another download", () => {
+  const file = {
+    ...res(7, 10, "PLANIFICACIÓN", "Apuntes", "tema1.pdf", 1000, "section-file"),
+    key: "section7:/tema1.pdf",
+    url: "https://campus.test/pluginfile.php/999/course/section/7/tema1.pdf",
+  };
+  const old = stored({ ...file, section: "Seleccionar sección PLANIFICACIÓN Colapsar Expandir" }, "application/pdf", 2048, 100);
+  const saved = { [file.key]: old };
+  const list = buildEntries({ ...snapshot, resources: [file] }, saved, {});
+  assert.equal(groupEntries(list, snapshot.courses, "course")[0]!.sections[0]!.name, "PLANIFICACIÓN");
+  assert.equal(filterEntries(list, "colapsar").length, 0);
+  assert.equal(list[0]!.storedAt, 100);
+  assert.equal(needsDownload(file, { [file.key]: { timemodified: old.timemodified, url: old.resource.url } }, Infinity), false);
+  assert.equal(buildEntries({ ...snapshot, resources: [{ ...file, section: "" }] }, saved, {})[0]!.section, "General");
 });
 
 test("entries: an archive inside a folder or a section is listed as a campus link without ever being skipped", () => {
