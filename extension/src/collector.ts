@@ -1,4 +1,4 @@
-import type { Assignment, CalendarEvent, Course, GradeItem, Resource, Snapshot, Teacher } from "../../shared/types.ts";
+import type { Assignment, CalendarEvent, Course, ForumPost, GradeItem, Resource, Snapshot, Teacher } from "../../shared/types.ts";
 import { activityTextPath, elementText, linkedFiles, linkTarget, mainRegion, pdfAnnotatorFile, textFilename, wantsText, withoutOwnSubmission } from "./activity.ts";
 import { htmlToText, MoodleClient, MoodleError } from "./moodle.ts";
 import { hideClassmateNames, type ParsedTeacher, type RawPost, userIdOf } from "./forum-authors.ts";
@@ -14,6 +14,34 @@ export interface CollectOptions {
   grades?: boolean;
   /** Full text of an activity or course page (stored as a text file once the snapshot is saved). */
   onText?: (r: Resource & { filename: string }, text: string) => void;
+  /**
+   * Short read (SPEC 3.1): the last complete sync and when it started. Each course asks the campus what changed
+   * since then; activities, folders and debates that didn't change keep what that sync read. Absent: read everything.
+   */
+  previous?: PreviousRead;
+}
+
+export interface PreviousRead {
+  /** Unix seconds: the campus is asked what changed after this. */
+  since: number;
+  snapshot: Snapshot;
+}
+
+/** What the campus says changed in a course (core_course_get_updates_since). */
+interface Changes {
+  /** Course modules (activities, files, folders, forums) with any change. */
+  cmids: Set<number>;
+  /** Debates with new or edited messages. */
+  discussions: Set<number>;
+  /** A forum changed without saying which debates: read the course's forums as before. */
+  allDiscussions: boolean;
+}
+
+/** A course in a short read: what changed, and what the last sync read from it. */
+interface Reuse {
+  changes: Changes;
+  resources: Resource[];
+  posts: ForumPost[];
 }
 
 type OnText = NonNullable<CollectOptions["onText"]>;
@@ -56,23 +84,30 @@ export async function collect(client: MoodleClient, opts: CollectOptions): Promi
   const courses = await getCourses(client, opts.courseScope, warn);
 
   const resources: Resource[] = [];
-  const forumsByCourse: ForumRef[][] = [];
+  const forumsByCourse: Array<{ forums: ForumRef[]; reuse?: Reuse }> = [];
   let done = 0;
   await mapLimit(courses, 3, async (course) => {
-    const r = await getCourseContents(client, course, warn, opts.onText ?? (() => undefined));
+    const reuse = await reuseFor(client, course, opts.previous);
+    const r = await getCourseContents(client, course, warn, opts.onText ?? (() => undefined), reuse);
     resources.push(...r.resources);
-    if (r.forums.length) forumsByCourse.push(r.forums);
+    if (r.forums.length) forumsByCourse.push({ forums: r.forums, ...(reuse ? { reuse } : {}) });
     opts.onProgress(`Asignaturas ${++done} de ${courses.length}`);
   });
 
   opts.onProgress("Leyendo foros…");
   const posts: RawPost[] = [];
-  const forumCount = forumsByCourse.reduce((n, forums) => n + forums.length, 0);
+  const forumCount = forumsByCourse.reduce((n, { forums }) => n + forums.length, 0);
   done = 0;
   // Moodle remembers the group per course. A second forum must not see a temporary selection.
-  await mapLimit(forumsByCourse, 3, async (forums) => {
+  await mapLimit(forumsByCourse, 3, async ({ forums, reuse }) => {
+    // Short read, no debate changed in this course: its messages are the ones the last sync read.
+    if (reuse && !reuse.changes.allDiscussions && !reuse.changes.discussions.size) {
+      posts.push(...reuse.posts);
+      done += forums.length;
+      return;
+    }
     for (const forum of forums) {
-      posts.push(...(await getForumPosts(client, forum, warn)));
+      posts.push(...(await getForumPosts(client, forum, warn, reuse)));
       opts.onProgress(`Foros ${++done} de ${forumCount}: ${forum.name}`);
     }
   });
@@ -143,6 +178,57 @@ async function getCourses(client: MoodleClient, scope: "inprogress" | "all", war
   return [...seen.values()];
 }
 
+// ---------------------------------------------------------------- short read (SPEC 3.1)
+
+/** A course the last sync read, in a short read: what changed since then. Otherwise (or if the campus can't say) undefined. */
+async function reuseFor(client: MoodleClient, course: Course, previous: PreviousRead | undefined): Promise<Reuse | undefined> {
+  if (!previous?.snapshot.courses.some((c) => c.id === course.id)) return undefined;
+  const changes = await getChanges(client, course, previous.since);
+  if (!changes) return undefined;
+  return {
+    changes,
+    resources: previous.snapshot.resources.filter((r) => r.courseId === course.id),
+    posts: previous.snapshot.posts.filter((p) => p.courseId === course.id),
+  };
+}
+
+async function getChanges(client: MoodleClient, course: Course, since: number): Promise<Changes | undefined> {
+  try {
+    const data = await client.call<{ instances: Array<{ contextlevel: string; id: number; updates: Array<{ name: string; itemids?: number[] }> }> }>(
+      "core_course_get_updates_since",
+      { courseid: course.id, since },
+    );
+    const changes: Changes = { cmids: new Set(), discussions: new Set(), allDiscussions: false };
+    for (const instance of data.instances) {
+      if (instance.contextlevel !== "module") continue;
+      changes.cmids.add(instance.id);
+      for (const update of instance.updates) {
+        if (update.name !== "discussions") continue;
+        if (!update.itemids?.length) changes.allDiscussions = true;
+        for (const d of update.itemids ?? []) changes.discussions.add(d);
+      }
+    }
+    return changes;
+  } catch (err) {
+    // Some courses make the campus fail here (a database error at Uniovi): that course is read in full, as before.
+    // Not a warning: nothing is missing.
+    console.warn("[uniovi] changes", course.shortname, err);
+    return undefined;
+  }
+}
+
+/** What the last sync read from an activity (its text resource and the files linked from it), if it didn't change since. */
+function unchangedActivity(reuse: Reuse | undefined, cmid: number): Resource[] {
+  if (!reuse || reuse.changes.cmids.has(cmid)) return [];
+  return reuse.resources.filter((r) => r.key === `${cmid}:link` || r.key.startsWith(`${cmid}:file:`));
+}
+
+/** The files the last sync found in a folder, if it didn't change since. */
+function unchangedFolder(reuse: Reuse | undefined, cmid: number): Resource[] {
+  if (!reuse || reuse.changes.cmids.has(cmid)) return [];
+  return reuse.resources.filter((r) => r.modname === "folder" && r.cmid === cmid);
+}
+
 // ---------------------------------------------------------------- course contents
 
 interface SectionTitles {
@@ -188,6 +274,7 @@ async function getCourseContents(
   course: Course,
   warn: Warn,
   onText: OnText,
+  reuse?: Reuse,
 ): Promise<{ resources: Resource[]; forums: ForumRef[] }> {
   const resources: Resource[] = [];
   const activities: Resource[] = [];
@@ -212,7 +299,9 @@ async function getCourseContents(
       const section = titles.byCmid.get(cmid) ?? tableSection;
       const name = a.textContent?.trim() ?? "";
       if (modname === "folder") {
-        resources.push(...(await scrapeFolder(client, course, cmid, name, section, warn)));
+        const kept = unchangedFolder(reuse, cmid);
+        if (kept.length) resources.push(...kept.map((r) => ({ ...r, section, name })));
+        else resources.push(...(await scrapeFolder(client, course, cmid, name, section, warn)));
         continue;
       }
       if (wantsText(modname)) {
@@ -243,7 +332,7 @@ async function getCourseContents(
     known.add(a.cmid);
     activities.push(a);
   }
-  resources.push(...(await readActivities(client, course, activities, warn, onText)));
+  resources.push(...(await readActivities(client, course, activities, warn, onText, reuse)));
   try {
     const doc = await client.page(`/mod/forum/index.php?id=${course.id}`);
     const seen = new Set<number>();
@@ -272,10 +361,23 @@ function activityResource(client: MoodleClient, course: Course, cmid: number, mo
  * Reads each activity's page: its full text goes to onText, files linked from it become resources.
  * A link activity's `url` becomes its target. Returns the activities plus those files.
  */
-async function readActivities(client: MoodleClient, course: Course, activities: Resource[], warn: Warn, onText: OnText): Promise<Resource[]> {
+async function readActivities(
+  client: MoodleClient,
+  course: Course,
+  activities: Resource[],
+  warn: Warn,
+  onText: OnText,
+  reuse?: Reuse,
+): Promise<Resource[]> {
   const out: Resource[] = [];
   const host = new URL(client.wwwroot).host;
   for (const a of activities) {
+    // Short read: an activity the campus doesn't list as changed keeps its stored text and files (only its section can move).
+    const kept = unchangedActivity(reuse, a.cmid);
+    if (kept.length) {
+      out.push(...kept.map((r) => ({ ...r, section: a.section })));
+      continue;
+    }
     try {
       const path = activityTextPath(a.modname, a.cmid);
       if (a.modname === "pdfannotator") {
@@ -456,7 +558,7 @@ async function readDiscussionPages(client: MoodleClient, path: string, doc: Docu
   }
 }
 
-async function getForumPosts(client: MoodleClient, forum: ForumRef, warn: Warn): Promise<RawPost[]> {
+async function getForumPosts(client: MoodleClient, forum: ForumRef, warn: Warn, reuse?: Reuse): Promise<RawPost[]> {
   const posts: RawPost[] = [];
   const ids = new Map<number, number>();
   // Discussion list from the forum page (Uniovi has mod_forum_get_forum_discussions turned off,
@@ -491,7 +593,10 @@ async function getForumPosts(client: MoodleClient, forum: ForumRef, warn: Warn):
   const discussions = [...ids];
   if (discussions.every(([, time]) => time)) discussions.sort((a, b) => b[1] - a[1]);
   for (const [d] of discussions.slice(0, 50)) {
-    posts.push(...(await getDiscussionPosts(client, forum, d, warn)));
+    // Short read: a debate without new messages keeps the ones the last sync read.
+    const kept = reuse && !reuse.changes.allDiscussions && !reuse.changes.discussions.has(d) ? reuse.posts.filter((p) => p.discussionId === d) : [];
+    if (kept.length) posts.push(...kept.map((p) => ({ ...p, forumName: forum.name })));
+    else posts.push(...(await getDiscussionPosts(client, forum, d, warn)));
   }
   return posts;
 }

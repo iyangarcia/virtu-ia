@@ -103,6 +103,7 @@ With a real install that has synced and has a connected AI:
 - [ ] The panel stays open when switching tabs.
 - [ ] On the campus `/my/`, the extension adds nothing to the page (SPEC 4.1: no «Próximamente y novedades» box); the side panel opens from the extension icon.
 - [ ] Top of the panel: «Actualizar ahora» is grey with «✓ Al día · …» (green) under it; clicking it turns it yellow «Actualizando…» with a short line («Foros 3 de 12: Avisos», «Guardando archivos 4 de 30: …»); closing the campus mid-sync leaves the red «no se terminó» line; with no campus tab open, the click shows why in red. Light, dark and narrow panel: nothing cut except long names ending in «…».
+- [ ] Short read (SPEC 3.1): right after a sync, «Actualizar ahora» again finishes in seconds with the same subjects, materials and messages; the first sync after installing or updating reads everything.
 - [ ] «Ajustes» shows only (SPEC 4.3): «Conecta tus IAs» (opens that page), Tamaño máximo de archivo (40), Avisarme de anuncios nuevos, Dejar que mi IA vea mis notas, and the «no oficial» line. Unticking the grades: the AI's `get_grades` says they are off straight away, without a sync.
 - [ ] Courses → sections → files match the campus.
 - [ ] Sort by name, date and course; the filter box narrows the list; text search finds a phrase inside a PDF.

@@ -1,8 +1,9 @@
 import type { Resource, Snapshot } from "../../shared/types.ts";
-import { collect } from "./collector.ts";
+import { collect, type PreviousRead } from "./collector.ts";
 import { decideResponse, FAILED_FILES_KEY, type KnownFile, needsDownload, readLimited, retryOnPageOpen, tooBigBeforeFetch } from "./download.ts";
 import { getSettings, send, type Message, type Reply } from "./messages.ts";
 import { MoodleClient, MoodleError, readPageConfig } from "./moodle.ts";
+import { changesSince, finishedRead, LAST_READ_KEY, type LastRead, wantsFullRead } from "./sync-mode.ts";
 import { SYNC_ERRORS, syncErrorText } from "./ui/status.ts";
 
 let running = false;
@@ -22,7 +23,7 @@ chrome.runtime.onMessage.addListener((msg: Message, _sender, sendResponse: (r: R
     return false;
   }
   sendResponse({ ok: true, data: null });
-  void runSync();
+  void runSync(msg.auto ?? false);
   return false;
 });
 
@@ -33,13 +34,20 @@ if (readPageConfig()) {
   setTimeout(() => void (running ? undefined : uploadPendingFiles(false).catch((e) => console.warn("[uniovi] files", e))), 3000);
 }
 
-async function runSync() {
+async function runSync(auto: boolean) {
   if (running) return;
   running = true;
   try {
     const cfg = readPageConfig();
     if (!cfg) throw new MoodleError("no sesskey on this page", "sesskey");
     const settings = await getSettings();
+    // Short read unless a full one is due (SPEC 3.1): it starts from the last sync that finished.
+    const startedAt = Date.now();
+    const version = chrome.runtime.getManifest().version;
+    const stored = (await chrome.storage.local.get([LAST_READ_KEY, "snapshot"])) as { [LAST_READ_KEY]?: LastRead; snapshot?: Snapshot };
+    const last = stored[LAST_READ_KEY];
+    const full = !last || !stored.snapshot || wantsFullRead(last, version, auto, startedAt);
+    const previous: PreviousRead | undefined = full ? undefined : { since: changesSince(last), snapshot: stored.snapshot! };
     const texts: Array<{ resource: Resource & { filename: string }; text: string }> = [];
     const snapshot = await collect(new MoodleClient(cfg), {
       courseScope: settings.courseScope,
@@ -47,6 +55,7 @@ async function runSync() {
       replyWindowDays: settings.replyWindowDays,
       onProgress: (t) => progress(t),
       onText: (resource, text) => texts.push({ resource, text }),
+      ...(previous ? { previous } : {}),
     });
     // Stored in the extension (chrome.storage for the panel, IndexedDB for the AI).
     await send({ type: "snapshot-collected", snapshot });
@@ -57,6 +66,8 @@ async function runSync() {
       if (await send<boolean>({ type: "upload-text", ...t })) changedTexts++;
     }
     const files = await uploadPendingFiles(true);
+    // Only now is this sync finished: a cut-short one leaves the next short read asking from the previous start.
+    await chrome.storage.local.set({ [LAST_READ_KEY]: finishedRead(last, startedAt, full, version) });
     const summary =
       `${snapshot.courses.length} asignaturas, ${snapshot.resources.length} materiales, ${snapshot.posts.length} mensajes` +
       (files.uploaded + changedTexts ? ` · ${files.uploaded + changedTexts} archivos nuevos` : "") +

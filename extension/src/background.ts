@@ -10,6 +10,7 @@ import { knownFiles } from "./download.ts";
 import { STORE_BUILD } from "./flavor.ts";
 import { DEFAULT_SETTINGS, getSettings, type Message, type Reply, type Settings, settingsFrom, type SyncState, TOO_BIG_KEY, type TooBigNotice } from "./messages.ts";
 import { idbStore } from "./store/idb.ts";
+import { fullReadDue, LAST_READ_KEY, type LastRead } from "./sync-mode.ts";
 import { badge, SYNC_ERRORS } from "./ui/status.ts";
 import { shouldCheck, UPDATE_KEYS, updateFromRelease } from "./ui/update.ts";
 
@@ -269,8 +270,8 @@ async function warmAll() {
  * Tabs opened before the extension was installed/updated have no content script, and
  * sendMessage fails with "Receiving end does not exist". Inject it then and retry once.
  */
-async function sendRunSync(tabId: number): Promise<Reply | undefined> {
-  const msg = { type: "run-sync" } satisfies Message;
+async function sendRunSync(tabId: number, auto: boolean): Promise<Reply | undefined> {
+  const msg = { type: "run-sync", auto } satisfies Message;
   try {
     return (await chrome.tabs.sendMessage(tabId, msg)) as Reply | undefined;
   } catch {
@@ -279,12 +280,13 @@ async function sendRunSync(tabId: number): Promise<Reply | undefined> {
   }
 }
 
-async function triggerSync(tabId?: number): Promise<void> {
+/** `auto`: the automatic sync (it does the full read every 3 days); «Actualizar ahora» does the short one (SPEC 3.1). */
+async function triggerSync(tabId?: number, auto = false): Promise<void> {
   const tabs = tabId !== undefined ? [{ id: tabId }] : await campusTabs();
   if (!tabs.length) throw new Error(SYNC_ERRORS.noCampus);
   let error: string = SYNC_ERRORS.tab;
   for (const tab of tabs) {
-    const reply = await sendRunSync(tab.id).catch((e: unknown) => {
+    const reply = await sendRunSync(tab.id, auto).catch((e: unknown) => {
       console.warn("[uniovi] run-sync", e);
       return undefined;
     });
@@ -309,6 +311,16 @@ async function campusTabs() {
     chrome.tabs.query({ active: true, lastFocusedWindow: true }),
   ]);
   return campusTabOrder(tabs, active?.id);
+}
+
+/**
+ * The automatic sync runs 6 hours after the last one, or as soon as the full read is due (SPEC 3.1): a student who
+ * always presses «Actualizar ahora», which only does the short read, still gets everything read again every 3 days.
+ */
+async function autoSyncDue(state: SyncState | undefined, settings: Settings): Promise<boolean> {
+  if (!state?.lastSync || Date.now() - state.lastSync > settings.autoSyncHours * 3600_000) return true;
+  const { [LAST_READ_KEY]: lastRead } = (await chrome.storage.local.get(LAST_READ_KEY)) as { [LAST_READ_KEY]?: LastRead };
+  return fullReadDue(lastRead, chrome.runtime.getManifest().version);
 }
 
 /** Sent by one of the extension's own pages (not a content script in a campus tab). */
@@ -391,9 +403,8 @@ async function handle(msg: Message, sender: chrome.runtime.MessageSender): Promi
       const settings = await getSettings();
       const { syncState } = await chrome.storage.local.get("syncState");
       const state = syncState as SyncState | undefined;
-      const stale = !state?.lastSync || Date.now() - state.lastSync > settings.autoSyncHours * 3600_000;
-      if (settings.autoSync && stale && !state?.running && sender.tab?.id !== undefined) {
-        await triggerSync(sender.tab.id).catch((e) => console.warn("[uniovi] auto-sync", e));
+      if (settings.autoSync && (await autoSyncDue(state, settings)) && !state?.running && sender.tab?.id !== undefined) {
+        await triggerSync(sender.tab.id, true).catch((e) => console.warn("[uniovi] auto-sync", e));
       }
       return null;
     }
@@ -463,7 +474,6 @@ chrome.alarms.onAlarm.addListener(async (alarm) => {
   const settings = await getSettings();
   const { syncState } = await chrome.storage.local.get("syncState");
   const state = syncState as SyncState | undefined;
-  if (!settings.autoSync || state?.running) return;
-  if (state?.lastSync && Date.now() - state.lastSync < settings.autoSyncHours * 3600_000) return;
-  await triggerSync().catch(() => undefined); // no campus tab open: skip silently
+  if (!settings.autoSync || state?.running || !(await autoSyncDue(state, settings))) return;
+  await triggerSync(undefined, true).catch(() => undefined); // no campus tab open: skip silently
 });

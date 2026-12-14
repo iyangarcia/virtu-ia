@@ -21,7 +21,7 @@ export type Message =
   | { type: "skip-file"; resource: Resource; reason: "type" | "size" } // content -> background: not a readable type (don't fetch again) or too large (again only if the limit goes up; shown in the panel)
   | { type: "too-big-seen" } // side panel -> background: the student has seen the too-large notice, turn the red dot off
   | { type: "start-sync" } // side panel -> background
-  | { type: "run-sync" } // background -> content script
+  | { type: "run-sync"; auto?: boolean } // background -> content script; auto: the automatic sync, not «Actualizar ahora»
   | { type: "page-ready" } // content script -> background (may trigger auto-sync)
   | { type: "progress"; text: string; running: boolean; error?: boolean };
 
