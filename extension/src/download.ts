@@ -109,16 +109,29 @@ function isFileAddress(url: string): boolean {
   }
 }
 
+/** Fetch exposes raw UTF-8 header bytes as Latin-1 characters. Only undo that if every byte decodes. */
+export function repairFilename(name: string): string {
+  if (/^[\x00-\xff]+$/.test(name)) {
+    try {
+      const bytes = Uint8Array.from(name, (c) => c.charCodeAt(0));
+      name = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+    } catch {
+      // A genuine Latin-1 name can contain invalid UTF-8. Keep the original.
+    }
+  }
+  return name.normalize("NFC");
+}
+
 /** File name from Content-Disposition, else the last segment of the final URL. */
 export function filenameFrom(res: Pick<ResponseInfo, "url" | "headers">): string | undefined {
   const cd = res.headers.get("content-disposition") ?? "";
   const star = /filename\*=(?:UTF-8'')?([^;]+)/i.exec(cd)?.[1];
-  if (star) return decodeURIComponent(star.replace(/"/g, ""));
+  if (star) return decodeURIComponent(star.replace(/"/g, "")).normalize("NFC");
   const plain = /filename="?([^";]+)"?/i.exec(cd)?.[1];
-  if (plain) return plain;
+  if (plain) return repairFilename(plain);
   try {
     const last = new URL(res.url).pathname.split("/").pop();
-    return last ? decodeURIComponent(last) : undefined;
+    return last ? decodeURIComponent(last).normalize("NFC") : undefined;
   } catch {
     return undefined;
   }

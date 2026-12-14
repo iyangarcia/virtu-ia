@@ -417,7 +417,10 @@ chrome.runtime.onInstalled.addListener(({ reason }) => {
   void startAgent();
   // «Conectar con mi IA» is no longer in «Ajustes» (SPEC 4.3): whoever had switched it off gets it back on,
   // or they could never turn it on again. (Developer scripts still set it to false after installing.)
-  if (reason === "update") void chrome.storage.local.remove(AGENT_KEYS.enabled);
+  if (reason === "update") {
+    void chrome.storage.local.remove(AGENT_KEYS.enabled);
+    void idbStore.repairFilenames().catch((e) => console.warn("[uniovi] filenames", e));
+  }
   if (reason === "install") void chrome.tabs.create({ url: chrome.runtime.getURL("welcome.html") });
 });
 chrome.runtime.onStartup.addListener(() => {

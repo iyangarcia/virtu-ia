@@ -1,12 +1,14 @@
 import type { DataStore, StoredFile } from "../../../shared/mcp/store.ts";
 import { isUpload, type Resource, type Snapshot, UPLOAD_SECTION } from "../../../shared/types.ts";
-import type { KnownFile, TooBigFile } from "../download.ts";
+import { type KnownFile, repairFilename, type TooBigFile } from "../download.ts";
+import { isCampusFile } from "../readable.ts";
 import { fileLabel, textKey, uploadLabel, withClashTag } from "./paths.ts";
 
 // The student's data, kept by the extension itself in IndexedDB (database "uniovi"). Works from the
 // service worker and from extension pages (same origin, same database). Object stores:
 //   meta    out-of-line keys: "snapshot" → Snapshot, "skipped" → Record<resource key, timemodified>,
-//           "tooBig" → Record<resource key, TooBigFile> (over the size limit; retried if it goes up)
+//           "tooBig" → Record<resource key, TooBigFile> (over the size limit; retried if it goes up),
+//           "filenamesRepaired" → true after the one-time filename repair (SPEC 7.10)
 //   files   StoredFile, keyPath "key"
 //   blobs   out-of-line keys: resource key → Blob (typed with the file's content type)
 //   texts   out-of-line keys: `${key}|${timemodified}|${size}` → extracted text
@@ -168,6 +170,24 @@ export class IdbStore implements DataStore {
   /** Bytes of a stored file as a Blob typed with its content type (for blob: URLs in the viewer). */
   async fileBlob(key: string): Promise<Blob | null> {
     return (await get<Blob>("blobs", key)) ?? null;
+  }
+
+  /** Repair pre-update names once, keeping keys, stable path labels, blobs and cached text intact. */
+  async repairFilenames(): Promise<void> {
+    const db = await openDb();
+    const tx = db.transaction(["meta", "files"], "readwrite");
+    const meta = tx.objectStore("meta");
+    if (await done(meta.get("filenamesRepaired"))) return;
+    const files = tx.objectStore("files");
+    for (const f of (await done(files.getAll())) as StoredFile[]) {
+      if (!isCampusFile(f.resource) || !f.resource.filename) continue;
+      const filename = repairFilename(f.resource.filename);
+      if (filename === f.resource.filename) continue;
+      f.resource.filename = filename;
+      files.put(f);
+    }
+    meta.put(true, "filenamesRepaired");
+    await finished(tx);
   }
 
   /** Resource key → timemodified and campus URL of every stored file, for incremental sync. */

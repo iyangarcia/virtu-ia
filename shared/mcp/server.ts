@@ -246,7 +246,7 @@ export function createMcpServer(store: DataStore, { remote = false, version = "0
         }));
       const campus = s.resources
         .filter((r) => ids.has(r.courseId))
-        .filter((r) => !q || fold(`${r.name} ${r.filename ?? ""} ${r.section}`).includes(q))
+        .filter((r) => !q || fold(`${r.name} ${r.filename ?? index[r.key]?.resource.filename ?? ""} ${r.section}`).includes(q))
         .map((r) => {
           const stored = index[r.key];
           return {

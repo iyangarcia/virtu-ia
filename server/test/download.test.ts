@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { Resource } from "../../shared/types.ts";
 import { DEV_BRIDGE_KEY, devBridgeOn, sendToBridge } from "../../extension/src/bridge.ts";
-import { decideResponse, filenameFrom, type KnownFile, knownFiles, needsDownload, readLimited, retryOnPageOpen, tooBigBeforeFetch } from "../../extension/src/download.ts";
+import { decideResponse, filenameFrom, type KnownFile, knownFiles, needsDownload, readLimited, repairFilename, retryOnPageOpen, tooBigBeforeFetch } from "../../extension/src/download.ts";
 
 const MB = 1024 * 1024;
 const MAX = 40 * MB;
@@ -94,6 +94,33 @@ test("decideResponse: after a redirect the file name comes from the final URL or
   assert.equal(byHeader.action, "store");
   assert.equal((byHeader as { filename: string }).filename, "práctica.docx");
   assert.equal(filenameFrom(response({ "content-disposition": 'inline; filename="guion.pdf"' })), "guion.pdf");
+});
+
+const filenameCases = [
+  ["Árboles AVL.pdf", "Árboles AVL.pdf"],
+  ["PRESENTACIO\u0301N…", "PRESENTACIÓN…"],
+  ["errores-ti\u0301picos.html", "errores-típicos.html"],
+] as const;
+
+for (const [original, expected] of filenameCases) {
+  test(`filenameFrom: raw UTF-8 bytes in a plain filename for ${expected}`, () => {
+    const broken = Buffer.from(original, "utf8").toString("latin1");
+    assert.equal(repairFilename(broken), expected);
+    assert.equal(filenameFrom(response({ "content-disposition": `attachment; filename="${broken}"` })), expected);
+  });
+}
+
+test("repairFilename: preserves correct Unicode and genuine Latin-1, and composes NFD", () => {
+  assert.equal(repairFilename("Árboles AVL.pdf"), "Árboles AVL.pdf");
+  assert.equal(repairFilename("guía – Δ.pdf"), "guía – Δ.pdf");
+  assert.equal(repairFilename("año.pdf"), "año.pdf");
+  assert.equal(repairFilename("PRESENTACIO\u0301N.pdf"), "PRESENTACIÓN.pdf");
+});
+
+test("filenameFrom: filename* and the final URL normalize decomposed accents to NFC", () => {
+  const encoded = encodeURIComponent("errores-ti\u0301picos.html");
+  assert.equal(filenameFrom(response({ "content-disposition": `attachment; filename*=UTF-8''${encoded}` })), "errores-típicos.html");
+  assert.equal(filenameFrom(response({}, `${CAMPUS}/pluginfile.php/${encoded}`)), "errores-típicos.html");
 });
 
 test("decideResponse: oversize by Content-Length is skipped before reading the body", () => {

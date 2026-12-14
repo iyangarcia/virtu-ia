@@ -286,7 +286,7 @@ async function scrapeCoursePages(client: MoodleClient, course: Course, warn: War
       if (!m) continue;
       const key = `section${m[1]}:/${decodeURIComponent(m[2]!)}`;
       if (byKey.has(key)) continue;
-      const filename = decodeURIComponent(url.pathname.split("/").pop() ?? "file");
+      const filename = decodeURIComponent(url.pathname.split("/").pop() ?? "file").normalize("NFC");
       // Links are often bare "Castellano" / "English" inside a line like "Presentación: Castellano / English".
       const line = (a.closest("li, p, td, div")?.textContent ?? "").replace(/\s+/g, " ").trim();
       const label = line.split(/[:.]/)[0]!.trim().slice(0, 80);
@@ -353,7 +353,7 @@ async function scrapeFolder(
         name,
         modname: "folder",
         url: url.toString(),
-        filename,
+        filename: filename.normalize("NFC"),
       });
     }
     return [...byKey.values()];

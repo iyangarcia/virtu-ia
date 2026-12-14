@@ -259,6 +259,21 @@ test("MCP round trip: tools listed, version passed, local paths only in local mo
   }
 });
 
+test("list_materials: finds a filename learned only when downloading the file", async () => {
+  const { store, index } = memoryStore();
+  const r = { ...resource(7, 1, "Tema 1", "Árboles AVL.pdf"), key: "7:/" };
+  store.snapshot = async () => ({ ...snap, resources: [{ ...r, filename: undefined }] });
+  index[r.key] = { key: r.key, resource: r, path: `files/FIS/Tema 1/${r.filename}`, contentType: "application/pdf", size: 100, timemodified: 1, storedAt: 1 };
+  const c = await connect(store, true);
+  try {
+    const items = JSON.parse(text(await c.callTool({ name: "list_materials", arguments: { query: "arboles avl" } })));
+    assert.equal(items.length, 1);
+    assert.equal(items[0].filename, "Árboles AVL.pdf");
+  } finally {
+    await c.close();
+  }
+});
+
 test("tool output is compact JSON, with short file types", async () => {
   const c = await connect(memoryStore().store, true);
   try {
