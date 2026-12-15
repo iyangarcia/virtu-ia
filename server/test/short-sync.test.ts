@@ -59,7 +59,8 @@ const previousSnapshot: Snapshot = {
 
 type Changes = Array<{ contextlevel: string; id: number; updates: Array<{ name: string; itemids?: number[] }> }> | "error";
 
-async function shortRead(t: TestContext, changes: Changes) {
+/** short: a short read; full: a full read with an earlier sync to ask from; first: the first sync on this version. */
+async function shortRead(t: TestContext, changes: Changes, mode: "short" | "full" | "first" = "short") {
   const globals = globalThis as Record<string, unknown>;
   globals.Element = class {};
   globals.DOMParser = class {
@@ -72,8 +73,10 @@ async function shortRead(t: TestContext, changes: Changes) {
   const client = new MoodleClient({ wwwroot: "https://campus.test", sesskey: "x" });
   const pages: string[] = [];
   const fetchedDiscussions: number[] = [];
+  let askedChanges = false;
   client.call = async (method: string, args: Record<string, unknown>) => {
     if (method === "core_course_get_updates_since") {
+      askedChanges = true;
       assert.deepEqual(args, { courseid: COURSE, since: 1000 });
       if (changes === "error") throw new MoodleError("Error reading from database", "dmlreadexception");
       return { instances: changes, warnings: [] };
@@ -91,6 +94,7 @@ async function shortRead(t: TestContext, changes: Changes) {
     { section: "Tema 1", a: link("/mod/page/view.php?id=40", "Apuntes") },
     { section: "", a: link("/mod/page/view.php?id=41", "Prácticas") },
     { section: "", a: link("/mod/folder/view.php?id=30", "Carpeta") },
+    { section: "", a: link("/mod/resource/view.php?id=50", "Tema 2") },
   ].map(({ section, a }) => ({ querySelector: (s: string) => (s === "td" ? { textContent: section } : a) }));
   client.page = async (path: string) => {
     pages.push(path);
@@ -100,6 +104,7 @@ async function shortRead(t: TestContext, changes: Changes) {
       if (pathname === "/mod/forum/index.php" && s.includes("view.php?f=")) return [link("/mod/forum/view.php?f=5", "Novedades")];
       if (pathname === "/mod/forum/view.php" && s.includes("discuss.php?d=")) return [link("/mod/forum/discuss.php?d=500"), link("/mod/forum/discuss.php?d=501")];
       if (pathname === "/mod/folder/view.php" && s.includes("pluginfile")) return [link("/pluginfile.php/9/mod_folder/content/2/a.pdf")];
+      if (pathname === "/course/view.php" && s.includes("/course/section/")) return [link("/pluginfile.php/9/course/section/77/guia.pdf")];
       return [];
     };
     const body = { textContent: pathname === "/mod/page/view.php" ? `Texto de ${path}` : "", querySelector: () => null, querySelectorAll: () => [], cloneNode() { return this; }, ownerDocument: { baseURI: client.wwwroot } };
@@ -107,12 +112,14 @@ async function shortRead(t: TestContext, changes: Changes) {
   };
 
   const texts: string[] = [];
+  const checks: string[] = [];
   const snapshot: Snapshot = await collect(client, {
     courseScope: "inprogress", replyWindowDays: 7, onProgress: () => undefined,
     onText: (r: Resource) => texts.push(r.key),
-    previous: { since: 1000, snapshot: previousSnapshot },
+    onCheck: (key: string) => checks.push(key),
+    ...(mode === "short" ? { previous: { since: 1000, snapshot: previousSnapshot } } : mode === "full" ? { changesSince: 1000 } : {}),
   });
-  return { snapshot, pages, fetchedDiscussions, texts, resources: new Map(snapshot.resources.map((r) => [r.key, r])) };
+  return { snapshot, pages, fetchedDiscussions, texts, checks: checks.sort(), askedChanges, resources: new Map(snapshot.resources.map((r) => [r.key, r])) };
 }
 
 test("short read: only the changed activity and the debate with new messages are read; the rest keeps what the last sync read", async (t) => {
@@ -154,4 +161,29 @@ test("short read: if the campus can't say what changed in a course, the course i
   assert.deepEqual(texts, ["40:link", "41:link"]);
   assert.deepEqual(fetchedDiscussions, [500, 501]);
   assert.deepEqual(snapshot.warnings, []);
+});
+
+// ---------------------------------------------------------------- replaced files (SPEC 7.13): which headers are checked
+
+test("short read: only the files of modules the campus says changed are checked; never section files", async (t) => {
+  const { checks } = await shortRead(t, [
+    { contextlevel: "module", id: 50, updates: [{ name: "contentfiles" }] },
+    { contextlevel: "module", id: 30, updates: [{ name: "configuration" }, { name: "contentfiles", itemids: [7] }] },
+    { contextlevel: "module", id: 41, updates: [{ name: "configuration" }] },
+  ]);
+  assert.deepEqual(checks, ["30:/a.pdf", "50:/"]);
+});
+
+test("full read: section files and the files the campus says changed; the other loose files are not", async (t) => {
+  const { checks, askedChanges } = await shortRead(t, [{ contextlevel: "module", id: 30, updates: [{ name: "contentfiles" }] }], "full");
+  assert.equal(askedChanges, true);
+  assert.deepEqual(checks, ["30:/a.pdf", "section77:/guia.pdf"]);
+});
+
+test("full read in a course whose change list fails, or the first sync on this version: every campus file is checked", async (t) => {
+  const failed = await shortRead(t, "error", "full");
+  assert.deepEqual(failed.checks, ["30:/a.pdf", "50:/", "section77:/guia.pdf"]);
+  const first = await shortRead(t, [], "first");
+  assert.equal(first.askedChanges, false);
+  assert.deepEqual(first.checks, ["30:/a.pdf", "50:/", "section77:/guia.pdf"]);
 });

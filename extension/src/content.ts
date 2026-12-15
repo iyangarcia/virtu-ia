@@ -1,6 +1,16 @@
 import type { Resource, Snapshot } from "../../shared/types.ts";
 import { collect, type PreviousRead } from "./collector.ts";
-import { decideResponse, FAILED_FILES_KEY, type KnownFile, needsDownload, readLimited, retryOnPageOpen, tooBigBeforeFetch } from "./download.ts";
+import {
+  checkCampusFile,
+  decideResponse,
+  FAILED_FILES_KEY,
+  isFileAddress,
+  type KnownFile,
+  needsDownload,
+  readLimited,
+  retryOnPageOpen,
+  tooBigBeforeFetch,
+} from "./download.ts";
 import { getSettings, send, type Message, type Reply } from "./messages.ts";
 import { MoodleClient, MoodleError, readPageConfig } from "./moodle.ts";
 import { changesSince, finishedRead, LAST_READ_KEY, type LastRead, wantsFullRead } from "./sync-mode.ts";
@@ -48,6 +58,8 @@ async function runSync(auto: boolean) {
     const last = stored[LAST_READ_KEY];
     const full = !last || !stored.snapshot || wantsFullRead(last, version, auto, startedAt);
     const previous: PreviousRead | undefined = full ? undefined : { since: changesSince(last), snapshot: stored.snapshot! };
+    // Campus files whose saved copy may be outdated (SPEC 7.13): checked once the snapshot is stored.
+    const checks = new Set<string>();
     const texts: Array<{ resource: Resource & { filename: string }; text: string }> = [];
     const snapshot = await collect(new MoodleClient(cfg), {
       courseScope: settings.courseScope,
@@ -56,6 +68,9 @@ async function runSync(auto: boolean) {
       onProgress: (t) => progress(t),
       onText: (resource, text) => texts.push({ resource, text }),
       ...(previous ? { previous } : {}),
+      // A full read also asks what changed since the last sync, to know which files were replaced.
+      ...(full && last ? { changesSince: changesSince(last) } : {}),
+      onCheck: (key) => checks.add(key),
     });
     // Stored in the extension (chrome.storage for the panel, IndexedDB for the AI).
     await send({ type: "snapshot-collected", snapshot });
@@ -65,6 +80,7 @@ async function runSync(auto: boolean) {
       progress(`Guardando páginas ${i + 1} de ${texts.length}`);
       if (await send<boolean>({ type: "upload-text", ...t })) changedTexts++;
     }
+    await checkFiles(snapshot, checks);
     const files = await uploadPendingFiles(true);
     // Only now is this sync finished: a cut-short one leaves the next short read asking from the previous start.
     await chrome.storage.local.set({ [LAST_READ_KEY]: finishedRead(last, startedAt, full, version) });
@@ -109,7 +125,7 @@ async function uploadPendingFiles(duringSync: boolean): Promise<{ uploaded: numb
   for (const [i, r] of todo.entries()) {
     if (duringSync) progress(`Guardando archivos ${i + 1} de ${todo.length}: ${r.filename ?? r.name}`);
     try {
-      if (await uploadFile(r, maxBytes)) uploaded++;
+      if (await uploadFile(r, maxBytes, known[r.key])) uploaded++;
     } catch (err) {
       failed++;
       failedNow[r.key] = r.url;
@@ -120,9 +136,32 @@ async function uploadPendingFiles(duringSync: boolean): Promise<{ uploaded: numb
   return { uploaded, failed };
 }
 
+/**
+ * Asks the campus for the header of each file that may have been replaced (SPEC 7.13), one at a time, without
+ * downloading it. A replaced one is marked, and the downloads that follow fetch it again.
+ */
+async function checkFiles(snapshot: Snapshot, keys: Set<string>): Promise<void> {
+  if (!keys.size || !(await getSettings()).downloadFiles) return;
+  const known = await send<Record<string, KnownFile>>({ type: "known-files" });
+  // Only copies actually saved (skipped and too large files have no URL here).
+  const todo = snapshot.resources.filter((r) => keys.has(r.key) && known[r.key]?.url !== undefined);
+  const head = (url: string) => fetch(url, { method: "HEAD", credentials: "same-origin" });
+  for (const [i, r] of todo.entries()) {
+    progress(`Comprobando archivos ${i + 1} de ${todo.length}`);
+    const k = known[r.key]!;
+    try {
+      const check = await checkCampusFile(r, k, head);
+      if (check && (check.replaced || check.fileUrl !== k.fileUrl || (check.etag && !k.etag))) await send({ type: "file-checked", key: r.key, ...check });
+    } catch (err) {
+      console.warn("[uniovi] check", r.url, err);
+    }
+  }
+}
+
 /** Returns false when the file is not stored: not a readable type or too large (recorded; too large is shown in the panel). */
-async function uploadFile(r: Resource, maxBytes: number): Promise<boolean> {
-  const res = await fetch(r.url, { credentials: "same-origin" });
+async function uploadFile(r: Resource, maxBytes: number, k: KnownFile | undefined): Promise<boolean> {
+  // A replaced copy comes from the file's own address, which the check just confirmed: no visit to its campus page.
+  const res = await fetch(k?.outdated && k.fileUrl ? k.fileUrl : r.url, { credentials: "same-origin" });
   const d = decideResponse(r, res, maxBytes);
   if (d.action !== "store") {
     await res.body?.cancel().catch(() => undefined);
@@ -136,7 +175,16 @@ async function uploadFile(r: Resource, maxBytes: number): Promise<boolean> {
     await send({ type: "skip-file", resource: { ...r, filename: d.filename }, reason: "size" });
     return false;
   }
-  await send({ type: "upload-file", resource: r, filename: d.filename, contentType: d.contentType, base64: toBase64(bytes) });
+  const etag = res.headers.get("etag");
+  await send({
+    type: "upload-file",
+    resource: r,
+    filename: d.filename,
+    contentType: d.contentType,
+    base64: toBase64(bytes),
+    ...(isFileAddress(res.url) ? { fileUrl: res.url } : {}),
+    ...(etag ? { etag } : {}),
+  });
   return true;
 }
 

@@ -8,6 +8,12 @@ export interface KnownFile {
   timemodified: number;
   /** Campus URL the stored copy came from; absent for skipped files. */
   url?: string;
+  /** The file's own address, where the stored copy was downloaded from or last checked (SPEC 7.13). */
+  fileUrl?: string;
+  /** The campus's fingerprint of the stored copy (ETag). */
+  etag?: string;
+  /** The campus replaced it since: download it again. */
+  outdated?: boolean;
 }
 
 /** A file left as a campus link because it was over the size limit, and the limit at that time. */
@@ -49,11 +55,53 @@ export function needsDownload(r: Resource, known: Record<string, KnownFile>, max
   if (isReadableFile(r) === false) return false;
   const k = known[r.key];
   if (!k) return true;
+  if (k.outdated) return true;
   if (r.timemodified !== undefined && r.timemodified > k.timemodified) return true;
   // Files scraped from HTML have no timemodified. Folder file URLs carry the folder revision
   // (/mod_folder/content/<rev>/), so a different URL for the same key is a new version.
   // `/mod/resource/view.php` links and section files keep their URL: a change there goes unnoticed.
   return k.url !== undefined && k.url !== r.url;
+}
+
+/** What a file's header says about it, without downloading it (SPEC 7.13). */
+export interface FileHeader {
+  /** The campus's fingerprint of the content: it changes only when the content does. */
+  etag?: string;
+  /** The file's date on the campus (Unix seconds). */
+  lastModified?: number;
+}
+
+export function fileHeader(res: Pick<ResponseInfo, "headers">): FileHeader {
+  const etag = res.headers.get("etag") ?? undefined;
+  const date = Date.parse(res.headers.get("last-modified") ?? "");
+  return { ...(etag ? { etag } : {}), ...(Number.isFinite(date) ? { lastModified: Math.floor(date / 1000) } : {}) };
+}
+
+/**
+ * Was the saved copy replaced on the campus? By fingerprint when both have one; copies saved before fingerprints were
+ * kept compare the campus date with the time they were saved.
+ */
+export function replacedOnCampus(k: KnownFile, h: FileHeader): boolean {
+  if (k.etag && h.etag) return k.etag !== h.etag;
+  return h.lastModified !== undefined && h.lastModified > k.timemodified;
+}
+
+/**
+ * Asks the campus for a saved file's header only (SPEC 7.13). The file's own address first (no visit); if it is gone
+ * (a replacement with another name), the campus address, which also says where the file is now.
+ */
+export async function checkCampusFile(
+  r: Resource,
+  k: KnownFile,
+  head: (url: string) => Promise<ResponseInfo>,
+): Promise<{ fileUrl: string; etag?: string; replaced: boolean } | undefined> {
+  for (const url of k.fileUrl && k.fileUrl !== r.url ? [k.fileUrl, r.url] : [r.url]) {
+    const res = await head(url);
+    if (!res.ok || !isFileAddress(res.url)) continue;
+    const h = fileHeader(res);
+    return { fileUrl: res.url, ...(h.etag ? { etag: h.etag } : {}), replaced: replacedOnCampus(k, h) };
+  }
+  return undefined;
 }
 
 /** chrome.storage.local key: campus files whose download failed (key → URL tried), kept until the next sync. */
@@ -101,7 +149,7 @@ export function decideResponse(r: Resource, res: ResponseInfo, maxBytes: number)
 }
 
 /** A campus file download address (where view.php?redirect=1 and folder links end up), not a page. */
-function isFileAddress(url: string): boolean {
+export function isFileAddress(url: string): boolean {
   try {
     return new URL(url).pathname.startsWith("/pluginfile.php/");
   } catch {

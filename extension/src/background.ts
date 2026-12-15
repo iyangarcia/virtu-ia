@@ -234,13 +234,13 @@ chrome.notifications.onClicked.addListener(async (id) => {
 // ---------------------------------------------------------------- file ingest
 
 /** Stores one downloaded file in IndexedDB, then, if the developer switched it on, copies it to the dev bridge. */
-async function ingestFile(resource: Resource, filename: string, contentType: string, bytes: Uint8Array) {
+async function ingestFile(resource: Resource, filename: string, contentType: string, bytes: Uint8Array, source: { fileUrl?: string; etag?: string } = {}) {
   let course = UPLOAD_SECTION; // the student's own files ("Mis apuntes" → «Añadir archivo») belong to no course
   if (!isUpload(resource)) {
     const snapshot = (await idbStore.snapshot()) ?? ((await chrome.storage.local.get("snapshot")).snapshot as Snapshot | undefined);
     course = snapshot?.courses.find((c) => c.id === resource.courseId)?.shortname ?? String(resource.courseId);
   }
-  await idbStore.putFile({ ...resource, filename }, course, contentType, bytes);
+  await idbStore.putFile({ ...resource, filename }, course, contentType, bytes, source);
   scheduleWarm();
   // Developers with `npm run serve` running also get the file on disk. Never required.
   await sendToBridge(bridgeDeps, `/api/files?key=${encodeURIComponent(resource.key)}`, {
@@ -342,7 +342,16 @@ async function handle(msg: Message, sender: chrome.runtime.MessageSender): Promi
         const upload = isUpload(msg.resource);
         if (upload !== msg.resource.key.startsWith("upload:") || (upload && !fromExtensionPage(sender))) throw new Error("No permitido");
       }
-      await ingestFile(msg.resource, msg.filename, msg.contentType, Uint8Array.from(atob(msg.base64), (c) => c.charCodeAt(0)));
+      await ingestFile(msg.resource, msg.filename, msg.contentType, Uint8Array.from(atob(msg.base64), (c) => c.charCodeAt(0)), {
+        ...(msg.fileUrl ? { fileUrl: msg.fileUrl } : {}),
+        ...(msg.etag ? { etag: msg.etag } : {}),
+      });
+      return null;
+
+    case "file-checked":
+      // Only campus files are checked; the student's own files never come from the campus.
+      if (msg.key.startsWith("upload:")) throw new Error("No permitido");
+      await idbStore.recordCheck(msg.key, msg);
       return null;
 
     case "upload-text": {

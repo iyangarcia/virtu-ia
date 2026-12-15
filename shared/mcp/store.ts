@@ -19,6 +19,12 @@ export interface StoredFile {
   timemodified: number;
   storedAt: number;
   resource: Resource;
+  /** Campus files: the file's own address (after redirects). Asking it for the header later doesn't count as a visit. */
+  fileUrl?: string;
+  /** Campus files: the campus's fingerprint of the content (ETag) when this copy was downloaded. */
+  etag?: string;
+  /** The campus copy was replaced since this one was saved: it is downloaded again (SPEC 7.13). */
+  outdated?: boolean;
 }
 
 export interface DataStore {

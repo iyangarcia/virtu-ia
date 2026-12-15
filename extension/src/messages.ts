@@ -14,13 +14,14 @@ import { SYNC_ERRORS } from "./ui/status.ts";
 export type Message =
   | { type: "connector-url" | "change-link" } // welcome page only, serialized by the background
   | { type: "snapshot-collected"; snapshot: Snapshot } // content -> background: store, notify, deliver
-  | { type: "upload-file"; resource: Resource; filename: string; contentType: string; base64: string } // content -> background: store in IndexedDB (+ dev bridge if on); also the side panel («Añadir archivo») -> background for the student's own files (isUpload)
+  | { type: "upload-file"; resource: Resource; filename: string; contentType: string; base64: string; fileUrl?: string; etag?: string } // content -> background: store in IndexedDB (+ dev bridge if on); also the side panel («Añadir archivo») -> background for the student's own files (isUpload)
   | { type: "delete-upload"; key: string } // side panel -> background: delete one of the student's own files (key `upload:…` only)
   | { type: "upload-text"; resource: Resource & { filename: string }; text: string } // content -> background: an activity's or course page's text as a .txt file; replies true if it changed
   | { type: "known-files" } // content -> background: Record<key, KnownFile> (download.ts) of stored + deliberately skipped files
   | { type: "skip-file"; resource: Resource; reason: "type" | "size" } // content -> background: not a readable type (don't fetch again) or too large (again only if the limit goes up; shown in the panel)
   | { type: "too-big-seen" } // side panel -> background: the student has seen the too-large notice, turn the red dot off
   | { type: "start-sync" } // side panel -> background
+  | { type: "file-checked"; key: string; fileUrl: string; etag?: string; replaced: boolean } // content -> background: a saved file's header was checked (SPEC 7.13)
   | { type: "run-sync"; auto?: boolean } // background -> content script; auto: the automatic sync, not «Actualizar ahora»
   | { type: "page-ready" } // content script -> background (may trigger auto-sync)
   | { type: "progress"; text: string; running: boolean; error?: boolean };

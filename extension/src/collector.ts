@@ -3,6 +3,7 @@ import { activityTextPath, elementText, linkedFiles, linkTarget, mainRegion, pdf
 import { htmlToText, MoodleClient, MoodleError } from "./moodle.ts";
 import { hideClassmateNames, type ParsedTeacher, type RawPost, userIdOf } from "./forum-authors.ts";
 import { parseGradeReport, parseMyGroups, parseTeachers } from "./people.ts";
+import { isCampusFile } from "./readable.ts";
 
 export interface CollectOptions {
   /** "inprogress" (default) or "all" (includes past/future courses). */
@@ -19,6 +20,13 @@ export interface CollectOptions {
    * since then; activities, folders and debates that didn't change keep what that sync read. Absent: read everything.
    */
   previous?: PreviousRead;
+  /**
+   * Full read with an earlier sync to start from: ask the campus what changed since then (Unix seconds), only to know
+   * which files it replaced (SPEC 7.13). A short read asks from `previous.since`.
+   */
+  changesSince?: number;
+  /** A campus file whose saved copy may be outdated: its header is checked before the downloads (SPEC 7.13). */
+  onCheck?: (key: string) => void;
 }
 
 export interface PreviousRead {
@@ -33,6 +41,8 @@ interface Changes {
   cmids: Set<number>;
   /** Debates with new or edited messages. */
   discussions: Set<number>;
+  /** Modules whose files changed: a loose file, a folder's files, an activity's attachments. */
+  fileCmids: Set<number>;
   /** A forum changed without saying which debates: read the course's forums as before. */
   allDiscussions: boolean;
 }
@@ -86,10 +96,13 @@ export async function collect(client: MoodleClient, opts: CollectOptions): Promi
   const resources: Resource[] = [];
   const forumsByCourse: Array<{ forums: ForumRef[]; reuse?: Reuse }> = [];
   let done = 0;
+  const since = opts.previous?.since ?? opts.changesSince;
   await mapLimit(courses, 3, async (course) => {
-    const reuse = await reuseFor(client, course, opts.previous);
+    const changes = since === undefined ? undefined : await getChanges(client, course, since);
+    const reuse = reuseFor(course, changes, opts.previous);
     const r = await getCourseContents(client, course, warn, opts.onText ?? (() => undefined), reuse);
     resources.push(...r.resources);
+    for (const res of r.resources) if (mayBeReplaced(res, changes, !opts.previous)) opts.onCheck?.(res.key);
     if (r.forums.length) forumsByCourse.push({ forums: r.forums, ...(reuse ? { reuse } : {}) });
     opts.onProgress(`Asignaturas ${++done} de ${courses.length}`);
   });
@@ -180,11 +193,9 @@ async function getCourses(client: MoodleClient, scope: "inprogress" | "all", war
 
 // ---------------------------------------------------------------- short read (SPEC 3.1)
 
-/** A course the last sync read, in a short read: what changed since then. Otherwise (or if the campus can't say) undefined. */
-async function reuseFor(client: MoodleClient, course: Course, previous: PreviousRead | undefined): Promise<Reuse | undefined> {
-  if (!previous?.snapshot.courses.some((c) => c.id === course.id)) return undefined;
-  const changes = await getChanges(client, course, previous.since);
-  if (!changes) return undefined;
+/** A course the last sync read, in a short read, with what changed since then. Otherwise (or if the campus can't say) undefined. */
+function reuseFor(course: Course, changes: Changes | undefined, previous: PreviousRead | undefined): Reuse | undefined {
+  if (!changes || !previous?.snapshot.courses.some((c) => c.id === course.id)) return undefined;
   return {
     changes,
     resources: previous.snapshot.resources.filter((r) => r.courseId === course.id),
@@ -198,11 +209,13 @@ async function getChanges(client: MoodleClient, course: Course, since: number): 
       "core_course_get_updates_since",
       { courseid: course.id, since },
     );
-    const changes: Changes = { cmids: new Set(), discussions: new Set(), allDiscussions: false };
+    const changes: Changes = { cmids: new Set(), discussions: new Set(), allDiscussions: false, fileCmids: new Set() };
     for (const instance of data.instances) {
       if (instance.contextlevel !== "module") continue;
       changes.cmids.add(instance.id);
       for (const update of instance.updates) {
+        // "contentfiles", "introfiles", "introattachmentfiles"...: the campus doesn't say which file or when.
+        if (update.name.endsWith("files")) changes.fileCmids.add(instance.id);
         if (update.name !== "discussions") continue;
         if (!update.itemids?.length) changes.allDiscussions = true;
         for (const d of update.itemids ?? []) changes.discussions.add(d);
@@ -215,6 +228,18 @@ async function getChanges(client: MoodleClient, course: Course, since: number): 
     console.warn("[uniovi] changes", course.shortname, err);
     return undefined;
   }
+}
+
+/**
+ * Should the header of this campus file be checked (SPEC 7.13)? When the campus says its module's files changed, and in
+ * a full read also when it can't say: files in a section's description (not a module), and every file of a course
+ * without a change list (it failed there, or there is no earlier sync to start from).
+ */
+function mayBeReplaced(r: Resource, changes: Changes | undefined, full: boolean): boolean {
+  if (!isCampusFile(r)) return false;
+  const section = r.modname === "section-file"; // its cmid is the section's id
+  if (!section && changes?.fileCmids.has(r.cmid)) return true;
+  return full && (section || !changes);
 }
 
 /** What the last sync read from an activity (its text resource and the files linked from it), if it didn't change since. */

@@ -117,7 +117,13 @@ export class IdbStore implements DataStore {
    * Stores (or replaces) a downloaded file: bytes, StoredFile record, and drops cached text of
    * older versions, all in one transaction. The `path` label stays stable for a key once given.
    */
-  async putFile(resource: Resource & { filename: string }, courseShortname: string, contentType: string, bytes: Uint8Array): Promise<StoredFile> {
+  async putFile(
+    resource: Resource & { filename: string },
+    courseShortname: string,
+    contentType: string,
+    bytes: Uint8Array,
+    source: { fileUrl?: string; etag?: string } = {},
+  ): Promise<StoredFile> {
     const db = await openDb();
     const tx = db.transaction(["files", "blobs", "texts", "meta"], "readwrite");
     const files = tx.objectStore("files");
@@ -138,6 +144,8 @@ export class IdbStore implements DataStore {
       timemodified: resource.timemodified ?? now,
       storedAt: now,
       resource,
+      ...(source.fileUrl ? { fileUrl: source.fileUrl } : {}),
+      ...(source.etag ? { etag: source.etag } : {}),
     };
     files.put(stored);
     tx.objectStore("blobs").put(new Blob([bytes as Uint8Array<ArrayBuffer>], { type: contentType }), resource.key);
@@ -206,7 +214,30 @@ export class IdbStore implements DataStore {
 
   /** Resource key → timemodified and campus URL of every stored file, for incremental sync. */
   async knownFiles(): Promise<Record<string, KnownFile>> {
-    return Object.fromEntries((await allFiles()).map((f) => [f.key, { timemodified: f.timemodified, url: f.resource.url }]));
+    return Object.fromEntries(
+      (await allFiles()).map((f) => [
+        f.key,
+        {
+          timemodified: f.timemodified,
+          url: f.resource.url,
+          ...(f.fileUrl ? { fileUrl: f.fileUrl } : {}),
+          ...(f.etag ? { etag: f.etag } : {}),
+          ...(f.outdated ? { outdated: true } : {}),
+        },
+      ]),
+    );
+  }
+
+  /**
+   * The result of asking the campus for a saved file's header (SPEC 7.13): its own address, and either its fingerprint
+   * (copies saved before fingerprints were kept) or that it was replaced. A replaced copy keeps its old fingerprint
+   * until the new one is downloaded.
+   */
+  async recordCheck(key: string, check: { fileUrl: string; etag?: string; replaced: boolean }): Promise<void> {
+    const f = await get<StoredFile>("files", key);
+    if (!f) return;
+    const etag = !check.replaced && check.etag ? { etag: check.etag } : {};
+    await put("files", { ...f, fileUrl: check.fileUrl, ...etag, ...(check.replaced ? { outdated: true } : {}) } satisfies StoredFile);
   }
 
   /** Files deliberately not downloaded (archives, binaries…): key → timemodified (0 if unknown). */
