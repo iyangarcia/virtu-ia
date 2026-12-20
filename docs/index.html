@@ -3,59 +3,117 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>VirtuIA: guía de instalación</title>
-<meta name="description" content="Conecta tu Campus Virtual con tu IA (Claude, ChatGPT o Gemini). Guía de instalación paso a paso.">
+<title>VirtuIA: tu Campus Virtual en tu IA</title>
+<meta name="description" content="Conecta tu Campus Virtual de la Universidad de Oviedo con tu IA (Claude, ChatGPT o Gemini).">
 <link rel="icon" href="img/icono.png">
 <style>
-  body { font: 17px/1.6 system-ui, -apple-system, "Segoe UI", sans-serif; max-width: 760px; margin: 0 auto; padding: 16px; color: #1a1a1a; background: #fff; }
-  img { max-width: 100%; height: auto; border: 1px solid #ddd; border-radius: 6px; margin: 8px 0; }
-  h1 { margin-bottom: 0; } h2 { margin-top: 2em; border-bottom: 1px solid #ddd; }
-  code { background: #f2f2f2; padding: 1px 5px; border-radius: 4px; }
-  .descargar { display: inline-block; background: #0b5cad; color: #fff; padding: 12px 28px; border-radius: 8px; font-size: 1.2em; text-decoration: none; }
-  .nota { background: #fff7e0; border-left: 4px solid #f0b400; padding: 8px 12px; }
-  h3 { margin: 1.5em 0 0.3em; }
-  figure { margin: 8px 0 12px; } figcaption { font-size: 0.9em; color: #555; }
-  small { color: #555; }
-  details { margin: 4px 0 12px; } summary { cursor: pointer; color: #0b5cad; }
-  @media (prefers-color-scheme: dark) {
-    body { background: #161616; color: #e8e8e8; } code { background: #2a2a2a; }
-    .nota { background: #2e2810; } small, figcaption { color: #aaa; } summary { color: #7fb0ec; } img, h2 { border-color: #333; }
+  /* Same look as the extension's «Conecta tus IAs» page (SPEC 4.2). */
+  :root {
+    color-scheme: light dark;
+    --bg: #f4f6f9; --card: #ffffff; --fg: #1d2125; --muted: #5a6470; --line: #dde3ea;
+    --accent: #1559b5; --accent-bg: #edf4fc; --note: #fff7e0; --note-line: #f0b400;
   }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #15181c; --card: #1f2328; --fg: #e8eaed; --muted: #a3adb8; --line: #343a42;
+      --accent: #9bc7ff; --accent-bg: #23324a; --note: #2e2810; --note-line: #b08600;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--fg); font: 15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  main { max-width: 920px; margin: 0 auto; padding: 28px 16px 40px; }
+  .top { display: flex; align-items: center; gap: 12px; margin-bottom: 16px; }
+  .top img { flex: none; }
+  .brand { display: block; color: var(--muted); font-size: 13px; font-weight: 650; }
+  h1 { font-size: 28px; margin: 0; line-height: 1.2; }
+  h2 { font-size: 19px; margin: 0 0 8px; }
+  p { margin: 0; }
+  a { color: var(--accent); }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; margin-bottom: 10px; }
+  .main-card { border-color: var(--accent); }
+  .add { display: inline-block; margin-top: 10px; padding: 10px 22px; border-radius: 8px; border: 1px solid var(--accent);
+    background: var(--accent-bg); color: var(--accent); font-weight: 700; font-size: 16px; text-decoration: none; }
+  .add:hover { text-decoration: underline; }
+  .facts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px 24px; }
+  .facts strong { display: block; margin-bottom: 3px; }
+  .small { color: var(--muted); font-size: 13px; }
+  .below { margin-top: 10px; padding-top: 8px; border-top: 1px solid var(--line); }
+  ol.how { margin: 0; padding-left: 22px; } ol.how li + li { margin-top: 4px; }
+  ul { margin: 0; padding-left: 20px; } ul li + li { margin-top: 4px; }
+  .note { background: var(--note); border-left: 4px solid var(--note-line); border-radius: 6px; padding: 8px 12px; margin-top: 10px; }
+  code { background: var(--accent-bg); padding: 1px 5px; border-radius: 4px; }
+  details { margin-top: 6px; }
+  summary { display: flex; align-items: center; gap: 6px; width: fit-content; list-style: none; color: var(--accent); cursor: pointer; font-weight: 650; }
+  summary::-webkit-details-marker { display: none; }
+  summary:hover span { text-decoration: underline; }
+  summary svg { width: 16px; height: 16px; flex: none; }
+  details[open] > summary .chevron { transform: rotate(180deg); }
+  .steps { padding: 6px 0 4px; } .steps ol { margin: 0; padding-left: 22px; } .steps li + li { margin-top: 8px; }
+  img { max-width: 100%; height: auto; }
+  figure { margin: 6px 0 4px; } figure img { max-width: min(100%, 480px); border: 1px solid var(--line); border-radius: 6px; }
+  figcaption { font-size: 13px; color: var(--muted); }
+  footer { margin-top: 18px; }
+  footer p + p { margin-top: 4px; }
+  @media (max-width: 720px) { .facts { grid-template-columns: 1fr; } }
+  @media (max-width: 480px) { main { padding-top: 20px; } h1 { font-size: 24px; } .add { display: block; text-align: center; } }
 </style>
 </head>
 <body>
+<main>
+  <header class="top">
+    <img src="img/icono.png" width="48" height="48" alt="">
+    <div><span class="brand">VirtuIA</span><h1>Tu Campus Virtual, en tu IA</h1></div>
+  </header>
 
-<h1>VirtuIA</h1>
-<p>Conecta tu <strong>Campus Virtual</strong> con tu IA (Claude, ChatGPT o Gemini) para preguntarle por tus exámenes, entregas, avisos y apuntes.
-Tus archivos se guardan solo en tu ordenador.</p>
+  <section class="card main-card">
+    <p>Pregunta a Claude, ChatGPT o Gemini por tus exámenes, entregas, avisos y apuntes del Campus Virtual de la Universidad de Oviedo. Gratis.</p>
+    <a class="add" href="https://chromewebstore.google.com/detail/virtuia/hemgdhpmimgeblinalepahedakgbkchm">Añadir a Chrome</a>
+    <p class="small" style="margin-top:8px">Necesitas un ordenador con Google Chrome (también Edge o Brave). Después puedes preguntar desde el móvil si Chrome sigue abierto en tu ordenador.</p>
+  </section>
 
-<p class="nota"><strong>Necesitas:</strong> un ordenador (Windows o Mac) con <strong>Google Chrome</strong>. También vale Edge o Brave.
-En Mac usa Chrome, no Safari. No funciona en el móvil, aunque sí puedes preguntar a tu IA desde el móvil si Chrome está abierto en tu ordenador.</p>
+  <section class="card">
+    <div class="facts">
+      <p><strong>Dónde se guardan tus datos</strong>Los archivos y mensajes del campus se guardan en tu Chrome. VirtuIA no guarda copias fuera de tu ordenador.</p>
+      <p><strong>Qué recibe tu IA</strong>OpenAI, Anthropic o Google solo recibe los datos que solicita su IA, en el momento en que los pide y bajo sus propias normas.</p>
+      <p><strong>A qué no accede VirtuIA</strong>Usa tu sesión del campus sin leer tu contraseña, datos de otros estudiantes ni el contenido de lo que escribas o entregues allí.</p>
+    </div>
+    <div class="below small">
+      <p>Herramienta no oficial, sin relación con la Universidad de Oviedo. Creada por un estudiante.</p>
+      <p>Contacto: <a href="mailto:iyangarcias@gmail.com">iyangarcias@gmail.com</a> · <a href="privacidad.html">Política de privacidad</a></p>
+    </div>
+  </section>
 
-<p><a class="descargar" href="https://chromewebstore.google.com/detail/virtuia/hemgdhpmimgeblinalepahedakgbkchm">Añadir a Chrome</a></p>
+  <section class="card">
+    <h2>Cómo funciona</h2>
+    <ol class="how">
+      <li>Pulsa <strong>Añadir a Chrome</strong>. Se abre la página <strong>Conecta tus IAs</strong>.</li>
+      <li>Entra en el <strong>Campus Virtual</strong> como siempre. La primera vez tarda unos minutos en copiar tus apuntes; después se actualiza sola.</li>
+      <li>Pulsa <strong>Conectar Claude</strong>, <strong>Conectar ChatGPT</strong> o <strong>Conectar Gemini</strong>: se abre tu IA con todo rellenado y tú solo confirmas. Con el plan gratuito vale.</li>
+    </ol>
+  </section>
 
-<h2>1. Instalar (1 minuto)</h2>
-<ol>
-  <li>Pulsa <strong>Añadir a Chrome</strong>: se abre la tienda de Chrome. Allí pulsa <em>Añadir a Chrome</em> y luego <em>Añadir extensión</em>.</li>
-  <li>Listo: se abre la página <strong>Conecta tus IAs</strong>.</li>
-</ol>
-<p><small>Consejo: fija el icono con la pieza de puzle 🧩 de arriba a la derecha → chincheta, para tenerlo siempre a mano.</small></p>
+  <section class="card">
+    <h2>Pregúntale</h2>
+    <ul>
+      <li>«¿Qué exámenes y entregas tengo este mes?»</li>
+      <li>«¿Hay avisos nuevos en mis asignaturas esta semana?»</li>
+      <li>«Hazme un resumen del tema 3 de Derecho Civil»</li>
+      <li>«Hazme 10 preguntas tipo test sobre el tema 2»</li>
+    </ul>
+    <p class="note">La IA puede equivocarse. Comprueba siempre las fechas de examen y la información importante en el campus.</p>
+  </section>
 
-<h2>2. Sincronizar el campus</h2>
-<p>Entra en el <a href="https://www.campusvirtual.uniovi.es/">Campus Virtual</a> con tu usuario, como siempre.
-La extensión copia tus asignaturas, avisos, fechas y apuntes. <strong>La primera vez tarda unos minutos</strong>: deja la pestaña abierta.
-Después se actualiza sola cada 6 horas mientras tienes el campus abierto, o cuando pulsas <em>Actualizar ahora</em> en el panel.</p>
-<img src="img/welcome.png" alt="Página de bienvenida con los pasos">
-
-<h2>3. Conectar tu IA (una sola vez)</h2>
-<p>En la página <strong>Conecta tus IAs</strong> pulsa <strong>Conectar Claude</strong>, <strong>Conectar ChatGPT</strong> o <strong>Conectar Gemini</strong>:
-se abre tu IA con todo rellenado y tú solo confirmas.</p>
-<p><small>Si no se rellena, abre <em>Tu enlace privado</em> en esa página, pulsa <em>Copiar enlace</em> y sigue el paso a paso pegándolo a mano.
-En las capturas el enlace aparece tapado; el tuyo será distinto.</small></p>
-
-<h3>Claude (gratis, recomendado)</h3>
-<p>Revisa y pulsa <em>Continue</em> (o <em>Añadir</em> si Claude está en español).</p>
-<details><summary>Paso a paso con capturas</summary>
+  <section class="card">
+    <h2>Si algo no funciona</h2>
+    <ul>
+      <li><strong>La IA dice «No puedo conectar con VirtuIA en tu ordenador»:</strong> abre Chrome en tu ordenador y espera unos segundos.</li>
+      <li><strong>La IA no encuentra nada:</strong> entra en el Campus Virtual y espera a que termine, o pulsa <em>Actualizar ahora</em> en el panel de la extensión.</li>
+      <li><strong>Crees que alguien tiene tu enlace:</strong> en <em>Conecta tus IAs</em>, abre <em>Tu enlace privado</em>, pulsa <em>Cambiar enlace</em> y pega el nuevo en tu IA.</li>
+      <li><strong>El botón <em>Conectar</em> no rellenó nada:</strong> en <em>Conecta tus IAs</em>, abre <em>Tu enlace privado</em>, pulsa <em>Copiar enlace</em> y sigue los pasos de tu IA (en las capturas el enlace aparece tapado):</li>
+    </ul>
+        <details>
+          <summary><span>Claude, paso a paso</span><svg class="chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg></summary>
+          <div class="steps">
 <ol>
   <li>En claude.ai: <em>Plugins</em> (o <em>Personalizar → Conectores</em>) → <em>Add</em> → <em>Add custom connector</em>
     (en español: <em>Añadir → Añadir conector personalizado</em>).
@@ -65,11 +123,11 @@ En las capturas el enlace aparece tapado; el tuyo será distinto.</small></p>
     <figure><img src="img/claude-2-formulario.png" alt="Ventana Add custom connector con el nombre Uniovi Virtual y el enlace tapado">
     <figcaption>El nombre y el enlace ya están escritos: revisa y pulsa Continue.</figcaption></figure></li>
 </ol>
-</details>
-
-<h3>ChatGPT (también gratis)</h3>
-<p>En <em>Autenticación</em> deja <strong>Sin autenticación</strong>, marca <em>Lo entiendo y quiero continuar</em> y pulsa <em>Crear como complemento</em>.</p>
-<details><summary>Paso a paso con capturas</summary>
+          </div>
+        </details>
+        <details>
+          <summary><span>ChatGPT, paso a paso</span><svg class="chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg></summary>
+          <div class="steps">
 <ol>
   <li>Abre <code>chatgpt.com/plugins</code>, pulsa <em>Añadir</em> y elige <em>Añadir servidor MCP personalizado</em>.
     <figure><img src="img/chatgpt-1-menu.png" alt="Menú Añadir de ChatGPT con la opción Añadir servidor MCP personalizado marcada">
@@ -80,11 +138,11 @@ En las capturas el enlace aparece tapado; el tuyo será distinto.</small></p>
     <figure><img src="img/chatgpt-2-formulario.png" alt="Formulario de ChatGPT con el nombre Uniovi Virtual, el enlace tapado y la casilla Lo entiendo y quiero continuar">
     <figcaption>El nombre y el enlace ya están escritos: marca «Lo entiendo» y pulsa Crear.</figcaption></figure></li>
 </ol>
-</details>
-
-<h3>Gemini (avanzado, en inglés)</h3>
-<p>Marca tú el aviso <em>I understand and accept…</em> y pulsa <em>Connect</em> dos veces. Después, en un chat, escribe <code>@VirtuIA</code> y tu pregunta, y responde <em>Permitir siempre</em>.</p>
-<details><summary>Paso a paso con capturas</summary>
+          </div>
+        </details>
+        <details>
+          <summary><span>Gemini, paso a paso</span><svg class="chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg></summary>
+          <div class="steps">
 <ol>
   <li>La extensión abre <code>gemini.google.com/devmode?hl=en</code>, pulsa <em>Create new</em>, pega el enlace en <em>MCP server URL</em> y pulsa <em>Next</em>.
     <figure><img src="img/gemini-1-url.png" alt="Ventana Connect to an MCP server de Gemini con el enlace tapado y el botón Next">
@@ -97,64 +155,16 @@ En las capturas el enlace aparece tapado; el tuyo será distinto.</small></p>
     <figcaption>El nombre ya está: pulsa Connect.</figcaption></figure></li>
   <li>En un chat escribe <code>@VirtuIA</code> y tu pregunta. Cuando pregunte, responde <em>Permitir siempre</em>.</li>
 </ol>
-</details>
+<p class="small">El plan gratuito de Gemini se agota rápido.</p>
+          </div>
+        </details>
+    <p class="small" style="margin-top:10px">¿Otra cosa? Escribe a <a href="mailto:iyangarcias@gmail.com">iyangarcias@gmail.com</a> con una captura.</p>
+  </section>
 
-<p><small>El plan gratuito de Gemini se agota rápido.</small></p>
-<p class="nota"><strong>Importante:</strong> tu IA solo puede leer tus apuntes mientras <strong>Chrome esté abierto en tu ordenador</strong>.
-El enlace es personal: no lo compartas.</p>
-
-<h2>4. Pruébalo</h2>
-<p>Pregúntale a tu IA, por ejemplo:</p>
-<ul>
-  <li>«¿Qué exámenes y entregas tengo este mes?»</li>
-  <li>«¿Hay avisos nuevos en mis asignaturas esta semana?»</li>
-  <li>«Hazme un resumen del tema 3 de Derecho Civil»</li>
-  <li>«Hazme 10 preguntas tipo test sobre el tema 2»</li>
-</ul>
-
-<h2>5. El panel de VirtuIA</h2>
-<p>Pulsa el icono de la extensión y se abre su panel a un lado de Chrome: <em>Actualizar ahora</em>, <em>Conecta tus IAs</em>,
-<strong>Mis apuntes</strong> con todos tus archivos del campus por asignatura, la búsqueda dentro de ellos,
-<em>Añadir archivo</em> para tus propios archivos y los <em>Ajustes</em>.
-Desde ahí puedes abrir dos PDF a la vez (⋯ → Ventana nueva), por ejemplo ejercicios y soluciones.</p>
-<img src="img/panel.png" alt="Panel de VirtuIA con Mis apuntes" style="max-width:360px">
-
-<h2>Si algo no funciona</h2>
-<ul>
-  <li><strong>La IA dice «No puedo conectar con VirtuIA en tu ordenador»:</strong> abre Chrome en tu ordenador y espera unos segundos.</li>
-  <li><strong>La IA no encuentra nada:</strong> entra una vez en el Campus Virtual y espera a que termine de sincronizar.
-    También puedes pulsar <em>Actualizar ahora</em>, arriba en el panel de la extensión.</li>
-  <li><strong>El botón <em>Conectar</em> no hizo nada:</strong> en <em>Conecta tus IAs</em> abre <em>Tu enlace privado</em>, pulsa <em>Copiar enlace</em> y sigue el paso a paso de tu IA (paso 3).</li>
-  <li><strong>Crees que alguien tiene tu enlace:</strong> panel de la extensión → <em>Conecta tus IAs → Cambiar enlace</em>,
-    y pega el nuevo en tu IA. El enlace nuevo vale en todos tus ordenadores.</li>
-  <li><strong>Otra cosa:</strong> manda una captura a quien te pasó esta página.</li>
-</ul>
-
-<h2>Actualizar</h2>
-<p>Chrome la actualiza solo. No pierdes nada ni tienes que volver a conectar tu IA.</p>
-
-<h2>Desinstalar</h2>
-<p>En <code>chrome://extensions</code> pulsa <em>Quitar</em> en VirtuIA, en cada ordenador donde la tengas.
-Se borran todos los datos que guardaba. Quita también el conector en tu IA.</p>
-
-<h2>Privacidad</h2>
-<ul>
-  <li>Tus archivos y datos del campus se guardan <strong>solo en tu ordenador</strong>, dentro de Chrome.</li>
-  <li>Cuando preguntas, tu IA recibe solo los fragmentos que necesita para responder.</li>
-  <li>Tu IA puede ver tus notas, tus grupos y quiénes son tus profesores. Nunca los datos de tus compañeros.
-    Si no quieres que vea tus notas: panel de la extensión → <em>Ajustes</em> → desmarca <em>Dejar que mi IA vea mis notas</em>.</li>
-  <li>Las preguntas pasan por un pequeño puente (Cloudflare) que no guarda nada.</li>
-  <li>Tu contraseña del campus nunca sale de tu navegador: la extensión usa tu sesión abierta.</li>
-  <li>Si no quieres que tu IA use tus chats para entrenar, desactiva «mejorar el modelo» en sus ajustes.</li>
-</ul>
-<p>Todos los detalles: <a href="privacidad.html">política de privacidad</a>.</p>
-
-<hr>
-<p class="nota">La IA puede equivocarse. Comprueba siempre las fechas de examen y la información importante en el campus.</p>
-<p><small>Se ofrece tal cual, sin garantía. Si dejo de mantenerla, puede dejar de funcionar.<br>
-Proyecto no oficial, hecho por un estudiante. No está afiliado a la Universidad de Oviedo.
-<a href="https://github.com/iyangarcia/virtu-ia">Código fuente</a> ·
-<a href="privacidad.html">Política de privacidad</a> · Contacto: <a href="mailto:iyangarcias@gmail.com">iyangarcias@gmail.com</a></small></p>
-
+  <footer class="small">
+    <p>Se ofrece tal cual, sin garantía. Si dejo de mantenerla, puede dejar de funcionar.</p>
+    <p><a href="https://github.com/iyangarcia/virtu-ia">Código fuente</a> · <a href="privacidad.html">Política de privacidad</a></p>
+  </footer>
+</main>
 </body>
 </html>
