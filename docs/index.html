@@ -16,9 +16,10 @@
   h3 { margin: 1.5em 0 0.3em; }
   figure { margin: 8px 0 12px; } figcaption { font-size: 0.9em; color: #555; }
   small { color: #555; }
+  details { margin: 4px 0 12px; } summary { cursor: pointer; color: #0b5cad; }
   @media (prefers-color-scheme: dark) {
     body { background: #161616; color: #e8e8e8; } code { background: #2a2a2a; }
-    .nota { background: #2e2810; } small, figcaption { color: #aaa; } img, h2 { border-color: #333; }
+    .nota { background: #2e2810; } small, figcaption { color: #aaa; } summary { color: #7fb0ec; } img, h2 { border-color: #333; }
   }
 </style>
 </head>
@@ -47,12 +48,14 @@ Después se actualiza sola cada 6 horas mientras tienes el campus abierto, o cua
 <img src="img/welcome.png" alt="Página de bienvenida con los pasos">
 
 <h2>3. Conectar tu IA (una sola vez)</h2>
-<p>En la página de bienvenida (o en el icono de la extensión) elige tu IA y pulsa <strong>Conectar automáticamente</strong>:
-se abre tu IA, la extensión rellena los campos por ti y tú solo revisas y confirmas.
-Si no funciona, pulsa <strong>Copiar enlace</strong> y sigue los mismos pasos pegándolo a mano.
-En las imágenes el enlace aparece tapado (<code>https://…/mcp/••••••••/••••••••</code>); el tuyo será distinto.</p>
+<p>En la página <strong>Conecta tus IAs</strong> pulsa <strong>Conectar Claude</strong>, <strong>Conectar ChatGPT</strong> o <strong>Conectar Gemini</strong>:
+se abre tu IA con todo rellenado y tú solo confirmas.</p>
+<p><small>Si no se rellena, abre <em>Tu enlace privado</em> en esa página, pulsa <em>Copiar enlace</em> y sigue el paso a paso pegándolo a mano.
+En las capturas el enlace aparece tapado; el tuyo será distinto.</small></p>
 
 <h3>Claude (gratis, recomendado)</h3>
+<p>Revisa y pulsa <em>Continue</em> (o <em>Añadir</em> si Claude está en español).</p>
+<details><summary>Paso a paso con capturas</summary>
 <ol>
   <li>En claude.ai: <em>Plugins</em> (o <em>Personalizar → Conectores</em>) → <em>Add</em> → <em>Add custom connector</em>
     (en español: <em>Añadir → Añadir conector personalizado</em>).
@@ -62,8 +65,11 @@ En las imágenes el enlace aparece tapado (<code>https://…/mcp/•••••
     <figure><img src="img/claude-2-formulario.png" alt="Ventana Add custom connector con el nombre Uniovi Virtual y el enlace tapado">
     <figcaption>El nombre y el enlace ya están escritos: revisa y pulsa Continue.</figcaption></figure></li>
 </ol>
+</details>
 
 <h3>ChatGPT (también gratis)</h3>
+<p>En <em>Autenticación</em> deja <strong>Sin autenticación</strong>, marca <em>Lo entiendo y quiero continuar</em> y pulsa <em>Crear como complemento</em>.</p>
+<details><summary>Paso a paso con capturas</summary>
 <ol>
   <li>Abre <code>chatgpt.com/plugins</code>, pulsa <em>Añadir</em> y elige <em>Añadir servidor MCP personalizado</em>.
     <figure><img src="img/chatgpt-1-menu.png" alt="Menú Añadir de ChatGPT con la opción Añadir servidor MCP personalizado marcada">
@@ -74,8 +80,11 @@ En las imágenes el enlace aparece tapado (<code>https://…/mcp/•••••
     <figure><img src="img/chatgpt-2-formulario.png" alt="Formulario de ChatGPT con el nombre Uniovi Virtual, el enlace tapado y la casilla Lo entiendo y quiero continuar">
     <figcaption>El nombre y el enlace ya están escritos: marca «Lo entiendo» y pulsa Crear.</figcaption></figure></li>
 </ol>
+</details>
 
 <h3>Gemini (avanzado, en inglés)</h3>
+<p>Marca tú el aviso <em>I understand and accept…</em> y pulsa <em>Connect</em> dos veces. Después, en un chat, escribe <code>@VirtuIA</code> y tu pregunta, y responde <em>Permitir siempre</em>.</p>
+<details><summary>Paso a paso con capturas</summary>
 <ol>
   <li>La extensión abre <code>gemini.google.com/devmode?hl=en</code>, pulsa <em>Create new</em>, pega el enlace en <em>MCP server URL</em> y pulsa <em>Next</em>.
     <figure><img src="img/gemini-1-url.png" alt="Ventana Connect to an MCP server de Gemini con el enlace tapado y el botón Next">
@@ -88,6 +97,8 @@ En las imágenes el enlace aparece tapado (<code>https://…/mcp/•••••
     <figcaption>El nombre ya está: pulsa Connect.</figcaption></figure></li>
   <li>En un chat escribe <code>@VirtuIA</code> y tu pregunta. Cuando pregunte, responde <em>Permitir siempre</em>.</li>
 </ol>
+</details>
+
 <p><small>El plan gratuito de Gemini se agota rápido.</small></p>
 <p class="nota"><strong>Importante:</strong> tu IA solo puede leer tus apuntes mientras <strong>Chrome esté abierto en tu ordenador</strong>.
 El enlace es personal: no lo compartas.</p>
@@ -113,7 +124,7 @@ Desde ahí puedes abrir dos PDF a la vez (⋯ → Ventana nueva), por ejemplo ej
   <li><strong>La IA dice «No puedo conectar con VirtuIA en tu ordenador»:</strong> abre Chrome en tu ordenador y espera unos segundos.</li>
   <li><strong>La IA no encuentra nada:</strong> entra una vez en el Campus Virtual y espera a que termine de sincronizar.
     También puedes pulsar <em>Actualizar ahora</em>, arriba en el panel de la extensión.</li>
-  <li><strong>«Conectar automáticamente» no hizo nada:</strong> usa <em>Copiar enlace</em> y pégalo a mano siguiendo los pasos de tu IA (paso 3).</li>
+  <li><strong>El botón <em>Conectar</em> no hizo nada:</strong> en <em>Conecta tus IAs</em> abre <em>Tu enlace privado</em>, pulsa <em>Copiar enlace</em> y sigue el paso a paso de tu IA (paso 3).</li>
   <li><strong>Crees que alguien tiene tu enlace:</strong> panel de la extensión → <em>Conecta tus IAs → Cambiar enlace</em>,
     y pega el nuevo en tu IA. El enlace nuevo vale en todos tus ordenadores.</li>
   <li><strong>Otra cosa:</strong> manda una captura a quien te pasó esta página.</li>
